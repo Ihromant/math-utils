@@ -487,11 +487,7 @@ public class HananiS386Test {
                 WITT_22
         );
         InversivePlane pl = new InversivePlane(larger);
-        System.out.println(JNauty.instance().nauty(pl).autCount());
-
-        System.out.println("Number of blocks: " + larger.length);
-        System.out.println("Verified: " +
-                verify(4 * v - 2, larger));
+        System.out.println("Number of blocks: " + pl.lines().length);
     }
 
     private static final long GENERATOR =
