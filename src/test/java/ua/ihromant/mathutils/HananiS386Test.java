@@ -30,41 +30,6 @@ public class HananiS386Test {
         }
     }
 
-    // -------------------------------------------------------
-    // GF(4)
-    //
-    // Elements:
-    // 0 = 0
-    // 1 = 1
-    // 2 = alpha
-    // 3 = alpha + 1
-    //
-    // alpha^2 + alpha + 1 = 0
-    // -------------------------------------------------------
-
-    private static int gfAdd(int a, int b) {
-        return a ^ b;
-    }
-
-    private static int gfMul(int a, int b) {
-        int result = 0;
-        int x = a;
-        int y = b;
-
-        while (y != 0) {
-            if ((y & 1) != 0)
-                result ^= x;
-
-            y >>= 1;
-            x <<= 1;
-
-            if ((x & 4) != 0)
-                x ^= 7;
-        }
-
-        return result;
-    }
-
     // Six columns defining the hyperoval in PG(2,4).
     private static final int[][] C = {
             {1, 0, 0},
@@ -81,6 +46,7 @@ public class HananiS386Test {
     // -------------------------------------------------------
 
     public static int[][] tripartiteDesign4() {
+        GaloisField fd4 = new GaloisField(4);
 
         List<int[]> result = new ArrayList<>();
 
@@ -92,12 +58,12 @@ public class HananiS386Test {
 
                     for (int i = 0; i < 6; i++) {
 
-                        int value = gfAdd(
-                                gfAdd(
-                                        gfMul(a, C[i][0]),
-                                        gfMul(b, C[i][1])
+                        int value = fd4.add(
+                                fd4.add(
+                                        fd4.mul(a, C[i][0]),
+                                        fd4.mul(b, C[i][1])
                                 ),
-                                gfMul(c, C[i][2])
+                                fd4.mul(c, C[i][2])
                         );
 
                         block[i] = 4 * i + value;
@@ -273,14 +239,8 @@ public class HananiS386Test {
     }
 
     private static int[] append(int[] block, int... points) {
-
-        int[] result = Arrays.copyOf(
-                block, block.length + points.length
-        );
-
-        for (int i = 0; i < points.length; i++)
-            result[block.length + i] = points[i];
-
+        int[] result = Arrays.copyOf(block, block.length + points.length);
+        System.arraycopy(points, 0, result, block.length, points.length);
         return result;
     }
 
