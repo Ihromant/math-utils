@@ -13,83 +13,7 @@ import java.util.Queue;
 import java.util.Set;
 
 public class HananiS35Test {
-
-    // --------------------------------------------------
-    // GF(27) = GF(3)[t] / (t^3 - t - 2)
-    //
-    // Element a + b*t + c*t^2 is encoded as:
-    // a + 3*b + 9*c
-    // --------------------------------------------------
-
-    static int mod3(int x) {
-        return ((x % 3) + 3) % 3;
-    }
-
-    static int add(int x, int y) {
-        int a = mod3(x % 3 + y % 3);
-        int b = mod3(x / 3 % 3 + y / 3 % 3);
-        int c = mod3(x / 9 + y / 9);
-
-        return a + 3 * b + 9 * c;
-    }
-
-    static int neg(int x) {
-        return mod3(-x % 3)
-                + 3 * mod3(-(x / 3) % 3)
-                + 9 * mod3(-(x / 9));
-    }
-
-    static int sub(int x, int y) {
-        return add(x, neg(y));
-    }
-
-    static int mul(int x, int y) {
-
-        int a = x % 3;
-        int b = x / 3 % 3;
-        int c = x / 9;
-
-        int d = y % 3;
-        int e = y / 3 % 3;
-        int f = y / 9;
-
-        // Polynomial multiplication.
-        int r0 = a * d;
-        int r1 = a * e + b * d;
-        int r2 = a * f + b * e + c * d;
-        int r3 = b * f + c * e;
-        int r4 = c * f;
-
-        // t^3 = t + 2
-        // t^4 = t^2 + 2t
-
-        int s0 = mod3(r0 + 2 * r3);
-        int s1 = mod3(r1 + r3 + 2 * r4);
-        int s2 = mod3(r2 + r4);
-
-        return s0 + 3 * s1 + 9 * s2;
-    }
-
-    static int pow(int x, int n) {
-        int result = 1;
-
-        while (n > 0) {
-            if ((n & 1) != 0)
-                result = mul(result, x);
-
-            x = mul(x, x);
-            n >>= 1;
-        }
-
-        return result;
-    }
-
-    static int inv(int x) {
-        if (x == 0)
-            throw new ArithmeticException("Division by zero");
-
-        return pow(x, 25);
-    }
+    private static final GaloisField fd27 = new GaloisField(27);
 
     // --------------------------------------------------
     // Projective line:
@@ -117,16 +41,16 @@ public class HananiS35Test {
             if (c == 0)
                 return INF;
 
-            return mul(a, inv(c));
+            return fd27.mul(a, fd27.inverse(c));
         }
 
-        int numerator = add(mul(a, x), b);
-        int denominator = add(mul(c, x), d);
+        int numerator = fd27.add(fd27.mul(a, x), b);
+        int denominator = fd27.add(fd27.mul(c, x), d);
 
         if (denominator == 0)
             return INF;
 
-        return mul(numerator, inv(denominator));
+        return fd27.mul(numerator, fd27.inverse(denominator));
     }
 
     // --------------------------------------------------
@@ -170,7 +94,7 @@ public class HananiS35Test {
                 for (int c = 0; c < 27; c++) {
                     for (int d = 0; d < 27; d++) {
 
-                        if (sub(mul(a, d), mul(b, c)) != 1)
+                        if (fd27.sub(fd27.mul(a, d), fd27.mul(b, c)) != 1)
                             continue;
 
                         int[] block = new int[7];
@@ -210,15 +134,15 @@ public class HananiS35Test {
                 1,
                 2,
                 t,
-                add(t, 1),
-                add(t, 2)
+                fd27.add(t, 1),
+                fd27.add(t, 2)
         };
     }
 
     static int[] baseBlock2() {
 
         int t = 3;
-        int t2 = mul(t, t);
+        int t2 = fd27.mul(t, t);
 
         int two = 2;
 
@@ -226,10 +150,10 @@ public class HananiS35Test {
                 INF,
                 0,
                 1,
-                add(mul(two, t2), mul(two, t)),
-                mul(two, t2),
-                add(add(t2, mul(two, t)), two),
-                add(t2, mul(two, t))
+                fd27.add(fd27.mul(two, t2), fd27.mul(two, t)),
+                fd27.mul(two, t2),
+                fd27.add(fd27.add(t2, fd27.mul(two, t)), two),
+                fd27.add(t2, fd27.mul(two, t))
         };
     }
 
@@ -760,8 +684,7 @@ public class HananiS35Test {
             return true;
 
         for (int i = start; i < lines.length; i++) {
-
-            if (chosen.size() > 0) {
+            if (!chosen.isEmpty()) {
 
                 boolean ok = true;
 
