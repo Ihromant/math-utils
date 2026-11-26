@@ -12,10 +12,14 @@ import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -334,7 +338,7 @@ public class InversivePlane implements NautyGraph {
         for (int pt = 0; pt < pointCount; pt++) {
             Liner lnr = derived(pt);
             Map<Integer, Long> freq = lnr.hyperbolicFreq();
-            result.compute(freq, (k, v) -> v == null ? 1 : v + 1);
+            result.compute(freq, (_, v) -> v == null ? 1 : v + 1);
         }
         return result;
     }
@@ -501,6 +505,273 @@ public class InversivePlane implements NautyGraph {
             }
         });
         return result;
+    }
+
+    public List<InversivePlane> paraModificationsAlt() {
+        List<InversivePlane> result = Collections.synchronizedList(new ArrayList<>());
+        int v = pointCount;
+        GraphData gd = graphData();
+        int b = blockCount();
+        FixBS orbBlocks = new FixBS(b);
+        for (int i = v; i < b + v; i++) {
+            orbBlocks.set(gd.orbits()[i] - v);
+        }
+
+        Map<Integer, List<int[]>> permCache = new ConcurrentHashMap<>();
+
+        Arrays.stream(orbBlocks.toArray()).parallel().forEach(bi -> {
+            int[] base = lines[bi];
+            int k = base.length;
+            int[] pos = new int[v];               // position of a point inside b, or -1
+            Arrays.fill(pos, -1);
+            for (int i = 0; i < k; i++) {
+                pos[base[i]] = i;
+            }
+
+            // ---- groups: the blocks meeting b in 1 or 2 points --------------------------------------
+            List<Integer> gl = new ArrayList<>();
+            for (int j = 0; j < b; j++) {
+                if (j == bi) continue;
+                for (int p : lines[j]) {
+                    if (pos[p] >= 0) { gl.add(j); break; }
+                }
+            }
+            int n = gl.size();
+            int[] blk = gl.stream().mapToInt(Integer::intValue).toArray();
+            int[] tr = new int[n];                // original trace, as bitmask over positions in b
+            int[][] out = new int[n][];           // outside part
+            List<List<Integer>> through = new ArrayList<>();   // point x -> groups whose outside part has x
+            for (int x = 0; x < v; x++) through.add(new ArrayList<>());
+            for (int g = 0; g < n; g++) {
+                int[] o = new int[k];
+                int c = 0;
+                for (int p : lines[blk[g]]) {
+                    if (pos[p] >= 0) {
+                        tr[g] |= 1 << pos[p];
+                    } else {
+                        o[c++] = p;
+                        through.get(p).add(g);
+                    }
+                }
+                out[g] = Arrays.copyOf(o, c);
+                Arrays.sort(out[g]);
+                if (Integer.bitCount(tr[g]) > 2) {
+                    throw new IllegalArgumentException("blocks " + bi + " and " + blk[g] + " share >2 points");
+                }
+            }
+
+            // "twins": for k = 4 two 2-point blocks {x,y,p,q}, {x,y,p',q'} can have the same outside part;
+            // swapping their traces gives the same design, so the outside part gets an id
+            Map<String, Integer> outIds = new HashMap<>();
+            int[] outId = new int[n];
+            for (int g = 0; g < n; g++) {
+                outId[g] = outIds.computeIfAbsent(Arrays.toString(out[g]), _ -> outIds.size());
+            }
+
+            // |o(g) ∩ o(h)|, counted via the points they share
+            byte[][] io = new byte[n][n];
+            for (int x = 0; x < v; x++) {
+                List<Integer> t = through.get(x);
+                for (int a = 0; a < t.size(); a++) {
+                    for (int c = a + 1; c < t.size(); c++) {
+                        int g = t.get(a), h = t.get(c);
+                        io[g][h]++;
+                        io[h][g]++;
+                    }
+                }
+            }
+
+            // ---- vertices: (group, candidate trace) -------------------------------------------------
+            int[] singles = new int[k];
+            for (int p = 0; p < k; p++) singles[p] = 1 << p;
+            int[] pairs = new int[k * (k - 1) / 2];
+            for (int p = 0, c = 0; p < k; p++) {
+                for (int q = p + 1; q < k; q++) pairs[c++] = (1 << p) | (1 << q);
+            }
+            int total = 0;
+            for (int g = 0; g < n; g++) total += Integer.bitCount(tr[g]) == 1 ? k : pairs.length;
+            int[] vg = new int[total];            // vertex -> group
+            int[] vm = new int[total];            // vertex -> trace mask
+            int[] origV = new int[n];             // group -> vertex carrying the original trace
+            FixBS[] dom = new FixBS[n];         // group -> its candidate vertices
+            for (int g = 0, u = 0; g < n; g++) {
+                dom[g] = new FixBS(total);
+                for (int m : Integer.bitCount(tr[g]) == 1 ? singles : pairs) {
+                    vg[u] = g;
+                    vm[u] = m;
+                    if (m == tr[g]) origV[g] = u;
+                    dom[g].set(u++);
+                }
+            }
+
+            // ---- symmetry breaking: pin the blocks through an outside pair {x,y} --------------------
+            // choose {x,y} with the fewest 2-point blocks through it (residual symmetry 2^m)
+            int bestX = -1, bestY = -1, bestM = Integer.MAX_VALUE;
+            int[] cnt2 = new int[v];
+            for (int x = 0; x < v && bestM > 0; x++) {
+                if (pos[x] >= 0) continue;
+                Arrays.fill(cnt2, 0);
+                for (int g : through.get(x)) {
+                    if (Integer.bitCount(tr[g]) == 2) {
+                        for (int y : out[g]) cnt2[y]++;
+                    }
+                }
+                for (int y = x + 1; y < v; y++) {
+                    if (pos[y] < 0 && cnt2[y] < bestM) {
+                        bestM = cnt2[y];
+                        bestX = x;
+                        bestY = y;
+                    }
+                }
+            }
+            Map<Integer, List<int[]>> pinnedPairs = new HashMap<>();   // outside id -> pinned 2-point traces
+            if (bestX >= 0) {
+                for (int g : through.get(bestX)) {
+                    if (Arrays.binarySearch(out[g], bestY) >= 0) {
+                        dom[g].clear();
+                        dom[g].set(origV[g]);
+                        if (Integer.bitCount(tr[g]) == 2) {
+                            pinnedPairs.computeIfAbsent(outId[g], _ -> new ArrayList<>()).add(new int[]{
+                                    Integer.numberOfTrailingZeros(tr[g]), 31 - Integer.numberOfLeadingZeros(tr[g])});
+                        }
+                    }
+                }
+            }
+
+            // ---- compatibility graph ----------------------------------------------------------------
+            FixBS[] adj = new FixBS[total];
+            for (int u = 0; u < total; u++) adj[u] = new FixBS(total);
+            for (int u = 0; u < total; u++) {
+                for (int w = u + 1; w < total; w++) {
+                    int g = vg[u], h = vg[w];
+                    if (g != h && Integer.bitCount(vm[u] & vm[w]) + io[g][h] <= 2
+                            && (outId[g] != outId[h] || (vm[u] < vm[w]) == (tr[g] < tr[h]))) {  // twin order
+                        adj[u].set(w);
+                        adj[w].set(u);
+                    }
+                }
+            }
+
+            // ---- arc consistency: drop a candidate if some other block has no compatible candidate ----
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                for (int g = 0; g < n; g++) {
+                    for (int u = dom[g].nextSetBit(0); u >= 0; u = dom[g].nextSetBit(u + 1)) {
+                        for (int h = 0; h < n; h++) {
+                            if (h != g && !adj[u].intersects(dom[h])) {
+                                dom[g].clear(u);
+                                changed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (dom[g].isEmpty()) return;   // cannot happen: the original survives
+                }
+            }
+
+            int[] fixed = new int[n];             // forced trace, or -1 if still free
+            List<Integer> freeL = new ArrayList<>();
+            for (int g = 0; g < n; g++) {
+                if (dom[g].cardinality() == 1) {
+                    fixed[g] = vm[dom[g].nextSetBit(0)];
+                } else {
+                    fixed[g] = -1;
+                    freeL.add(g);
+                }
+            }
+            if (freeL.isEmpty()) return;    // only the original design
+            int[] free = freeL.stream().mapToInt(Integer::intValue).toArray();
+
+            // ---- relabellings of b still to be factored out ----------------------------------------
+            // relabellings of b that keep the pinned blocks (as a set): singletons stay fixed, each pinned
+            // pair may be flipped, and pinned twins may be exchanged. Results are compared modulo these.
+            List<int[]> perms = new ArrayList<>();
+            perms.add(IntStream.range(0, k).toArray());
+            for (List<int[]> cls : pinnedPairs.values()) {
+                List<int[]> next = new ArrayList<>();
+                for (int[] base0 : perms) {
+                    for (int[] pi : permCache.computeIfAbsent(cls.size(),
+                            sz -> Combinatorics.permutations(IntStream.range(0, sz).toArray()).toList())) {
+                        for (int flip = 0; flip < 1 << cls.size(); flip++) {
+                            int[] pm = base0.clone();
+                            for (int i = 0; i < cls.size(); i++) {
+                                int[] from = cls.get(i), to = cls.get(pi[i]);
+                                boolean f = (flip >> i & 1) == 1;
+                                pm[from[0]] = f ? to[1] : to[0];
+                                pm[from[1]] = f ? to[0] : to[1];
+                            }
+                            next.add(pm);
+                        }
+                    }
+                }
+                perms = next;
+            }
+            List<int[]> relabels = perms;
+            Set<Key> seen = new HashSet<>();
+            seen.add(canonical(tr, outId, relabels, k));       // the original design is not reported
+            Consumer<int[]> onSolution = s -> {   // s = chosen vertex ids, one per free block
+                int[] asg = fixed.clone();
+                for (int u : s) asg[vg[u]] = vm[u];
+                if (!seen.add(canonical(asg, outId, relabels, k))) return;
+                int[][] nb = new int[b][];
+                for (int j = 0; j < b; j++) nb[j] = lines[j].clone();
+                for (int g = 0; g < n; g++) {
+                    int[] b2 = Arrays.copyOf(out[g], k);
+                    int c = out[g].length;
+                    for (int p = 0; p < k; p++) {
+                        if ((asg[g] >> p & 1) == 1) b2[c++] = base[p];
+                    }
+                    Arrays.sort(b2);
+                    nb[blk[g]] = b2;
+                }
+                result.add(new InversivePlane(nb));
+            };
+
+            FixBS all = new FixBS(total);
+            for (int g : free) all.or(dom[g]);
+            int[] verts = all.stream().toArray();
+            int[] idx = new int[total];
+            for (int i = 0; i < verts.length; i++) idx[verts[i]] = i;
+            Graph gr = new Graph(verts.length);
+            for (int i = 0; i < verts.length; i++) {
+                FixBS nb = adj[verts[i]].copy();
+                nb.and(all);
+                for (int w = nb.nextSetBit(verts[i] + 1); w >= 0; w = nb.nextSetBit(w + 1)) {
+                    gr.connect(i, idx[w]);
+                }
+            }
+            JNauty.instance().maximalCliques(gr, free.length, a -> {
+                int[] c = new FixBS(a).toArray();
+                int[] s = new int[c.length];
+                for (int i = 0; i < c.length; i++) s[i] = verts[c[i]];
+                onSolution.accept(s);
+            });
+        });
+        return result;
+    }
+
+    /** The modified blocks as sorted (outside id, trace) codes, minimized over the relabellings. */
+    private static Key canonical(int[] asg, int[] outId, List<int[]> perms, int k) {
+        int[] best = null;
+        for (int[] pm : perms) {
+            int[] img = new int[asg.length];
+            for (int g = 0; g < asg.length; g++) {
+                int m = 0;
+                for (int p = 0; p < k; p++) {
+                    if ((asg[g] >> p & 1) == 1) m |= 1 << pm[p];
+                }
+                img[g] = outId[g] << k | m;
+            }
+            Arrays.sort(img);
+            if (best == null || Arrays.compare(img, best) < 0) best = img;
+        }
+        return new Key(best);
+    }
+
+    private record Key(int[] a) {
+        @Override public boolean equals(Object o) { return o instanceof Key(int[] a1) && Arrays.equals(a, a1); }
+        @Override public int hashCode() { return Arrays.hashCode(a); }
     }
 
     private void mapEdges(int pos, int numEdges, int[] edgeU, int[] edgeV,

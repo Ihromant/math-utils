@@ -621,5 +621,23 @@ public class GraphTest {
                 System.out.println();
             });
         }
+        try (var lines = new BufferedReader(new InputStreamReader(
+                Objects.requireNonNull(getClass().getResourceAsStream("/inv/" + v + "-" + k + ".txt")), StandardCharsets.UTF_8)).lines()) {
+            lines.forEach(line -> {
+                InversivePlane ip = new InversivePlane(om.readValue(line, int[][].class));
+                List<InversivePlane> para = ip.paraModificationsAlt();
+                Map<FixBS, InversivePlane> unique = new ConcurrentHashMap<>();
+                para.stream().parallel().forEach(l -> {
+                    GraphData gd = l.graphData();
+                    unique.putIfAbsent(new FixBS(gd.canonical()), l);
+                });
+                System.out.println(ip.graphData().autCount() + " " + ip.fingerprint() + " " + Arrays.deepToString(ip.lines()));
+                System.out.println("Paramodifications: ");
+                for (Map.Entry<FixBS, InversivePlane> e : unique.entrySet()) {
+                    System.out.println(e.getValue().graphData().autCount() + " " + e.getValue().fingerprint() + " " + Arrays.deepToString(e.getValue().lines()));
+                }
+                System.out.println();
+            });
+        }
     }
 }
