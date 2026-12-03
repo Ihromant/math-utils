@@ -1,8 +1,6 @@
 package ua.ihromant.mathutils;
 
 import ua.ihromant.jnauty.NautyGraph;
-import ua.ihromant.mathutils.nauty.CanonicalConsumer;
-import ua.ihromant.mathutils.nauty.NautyAlgo;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.Arrays;
@@ -30,13 +28,6 @@ public record LInc(long[] lines, int v, int k) implements NautyGraph {
 
     public long line(int l) {
         return lines[l];
-    }
-
-    private static final long WORD_MASK = 0xffffffffffffffffL;
-
-    private static int nextSetBit(long fbs, int fromIndex) {
-        long word = fbs & (WORD_MASK << fromIndex);
-        return word == 0 ? -1 : Long.numberOfTrailingZeros(word);
     }
 
     public LInc addLine(int[] line) {
@@ -82,30 +73,6 @@ public record LInc(long[] lines, int v, int k) implements NautyGraph {
 
     public Iterable<int[]> blocks() {
         return () -> new BlocksIterator(this);
-    }
-
-    public FixBS getCanonicalOld() {
-        CanonicalConsumer cons = new CanonicalConsumer(this);
-        NautyAlgo.search(this, cons);
-        return cons.canonicalForm();
-    }
-
-    public Matrix sqrInc() {
-        int v = v();
-        int b = b();
-        int[][] res = new int[v][v];
-        for (int i = 0; i < v; i++) {
-            for (int j = i + 1; j < v; j++) {
-                int cnt = 0;
-                for (int l = 0; l < b; l++) {
-                    if (inc(l, i) && inc(l, j)) {
-                        cnt++;
-                    }
-                }
-                res[i][j] = res[j][i] = cnt;
-            }
-        }
-        return new Matrix(res);
     }
 
     public static class BlocksIterator implements Iterator<int[]> {
