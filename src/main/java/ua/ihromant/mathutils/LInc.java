@@ -184,6 +184,12 @@ public record LInc(long[] lines, int v, int k) implements NautyGraph {
         return new LInc(next, v, k);
     }
 
+    public LInc addLines(long[] added) {
+        long[] next = Arrays.copyOf(lines, lines.length + added.length);
+        System.arraycopy(added, 0, next, lines.length, added.length);
+        return new LInc(next, v, k);
+    }
+
     public static long toMask(int[] line) {
         long nl = 0;
         for (int pt : line) {
