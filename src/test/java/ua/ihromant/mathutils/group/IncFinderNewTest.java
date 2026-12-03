@@ -11,8 +11,8 @@ import java.util.function.LongPredicate;
 public class IncFinderNewTest {
     @Test
     public void testBfs() {
-        int v = 25;
-        int k = 4;
+        int v = 15;
+        int k = 3;
         int r = (v - 1) / (k - 1);
         int b = v * (v - 1) / k / (k - 1);
         LInc zero = new LInc(new long[0], v, k);
@@ -20,10 +20,10 @@ public class IncFinderNewTest {
         expand(zero, r, firstStage::add);
         List<LInc> secondStage = new ArrayList<>();
         for (LInc next : firstStage) {
-            expand(next, r + 2, secondStage::add);
+            expand(next, 2 * r - 2, secondStage::add);
         }
         System.out.println(secondStage.size());
-        //secondStage.stream().parallel().forEach(next -> expand(next, b - 2 * r + 1, li -> System.out.println(li.toLines())));
+        secondStage.stream().parallel().forEach(next -> expand(next, b - 3 * r + 2, li -> System.out.println("lnr" + li.toLines())));
     }
 
     private static void expand(LInc base, int depth, Consumer<LInc> cons) {
