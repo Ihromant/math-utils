@@ -10,10 +10,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public record LInc(long[] lines, int v, int k) implements NautyGraph {
-    public static Inc empty(int v, int k, int b) {
-        return new Inc(IntStream.range(0, b).mapToObj(_ -> new FixBS(v)).toArray(FixBS[]::new), v, k);
-    }
-
     public int b() {
         return lines.length;
     }
@@ -31,14 +27,7 @@ public record LInc(long[] lines, int v, int k) implements NautyGraph {
     }
 
     public LInc addLine(int[] line) {
-        long[] next = new long[lines.length + 1];
-        System.arraycopy(lines, 0, next, 0, lines.length);
-        long nl = 0;
-        for (int pt : line) {
-            nl = nl | (1L << pt);
-        }
-        next[lines.length] = nl;
-        return new LInc(next, v, k);
+        return addLine(toMask(line));
     }
 
     @Override
