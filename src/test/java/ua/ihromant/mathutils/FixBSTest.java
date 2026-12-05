@@ -22,7 +22,6 @@ public class FixBSTest {
     @Test
     public void testChoices() {
         assertEquals(35, FixBS.choices(7, 4).count());
-        assertEquals(4, FixBS.fixedFirst(7, 4, 2).count());
         List<FixBS> full = FixBS.choices(3, 3).toList();
         assertEquals(List.of(FixBS.of(3, 0, 1, 2)), full);
 
@@ -31,6 +30,19 @@ public class FixBSTest {
 
         List<FixBS> empty = FixBS.choices(3, 0).toList();
         assertEquals(List.of(new FixBS(3)), empty);
+
+        assertEquals(4, FixBS.fixedFirst(7, 4, 2).count());
+        List<FixBS> f = FixBS.fixedFirst(3, 3, 0).toList();
+        assertEquals(List.of(FixBS.of(3, 0, 1, 2)), f);
+
+        List<FixBS> suffix = FixBS.fixedFirst(3, 2, 1).toList();
+        assertEquals(List.of(FixBS.of(3, 1, 2)), suffix);
+
+        List<FixBS> lastOnly = FixBS.fixedFirst(3, 1, 2).toList();
+        assertEquals(List.of(FixBS.of(3, 2)), lastOnly);
+
+        List<FixBS> e = FixBS.fixedFirst(3, 0, 1).toList();
+        assertEquals(List.of(new FixBS(3)), e);
     }
 
     @Test

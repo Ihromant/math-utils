@@ -504,17 +504,17 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     }
 
     private static FixBS nextChoice(int n, FixBS prev, int fst) {
-        FixBS next = prev.copy();
         int max = n;
         int cnt = 1;
-        while (max >= 0 && prev.get(--max)) {
+        while (max > fst && prev.get(--max)) {
             cnt++;
         }
         max = prev.previousSetBit(max);
-        if (max == fst) {
+        if (max <= fst) {
             return null;
         }
 
+        FixBS next = prev.copy();
         next.clear(max, n);
         next.set(max + 1, max + cnt + 1);
 
