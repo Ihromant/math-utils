@@ -1266,4 +1266,23 @@ public class FixBSTest {
             assertArrayEquals(expected, a.stream().toArray());
         }
     }
+
+    @Test
+    void testOrShifted() {
+        FixBS bs64 = FixBS.of(64, 0, 5);
+        bs64.or_shifted(FixBS.of(64, 0, 1), 65);
+        assertEquals(FixBS.of(64, 0, 5), bs64);
+
+        FixBS empty = new FixBS(0);
+        empty.or_shifted(new FixBS(0), 1);
+        assertEquals(new FixBS(0), empty);
+
+        FixBS a = FixBS.of(128, 0);
+        a.or_shifted(FixBS.of(128, 0, 63), 1);
+        assertEquals(FixBS.of(128, 0, 1, 64), a);
+
+        FixBS b = FixBS.of(128, 0);
+        b.or_shifted(FixBS.of(128, 0, 63), 64);
+        assertEquals(FixBS.of(128, 0, 64, 127), b);
+    }
 }

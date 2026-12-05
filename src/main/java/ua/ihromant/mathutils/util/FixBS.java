@@ -388,6 +388,9 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     // this |= other << shift
     public void or_shifted(FixBS other, int shift) {
         int di = shift / BITS_PER_WORD;
+        if (di >= words.length || other.words.length == 0) {
+            return;
+        }
         int offset = shift & 63;
 
         if (offset == 0) {
