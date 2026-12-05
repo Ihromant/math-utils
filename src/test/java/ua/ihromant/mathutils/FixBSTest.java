@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,6 +23,14 @@ public class FixBSTest {
     public void testChoices() {
         assertEquals(35, FixBS.choices(7, 4).count());
         assertEquals(4, FixBS.fixedFirst(7, 4, 2).count());
+        List<FixBS> full = FixBS.choices(3, 3).toList();
+        assertEquals(List.of(FixBS.of(3, 0, 1, 2)), full);
+
+        List<FixBS> zero = FixBS.choices(0, 0).toList();
+        assertEquals(List.of(new FixBS(0)), zero);
+
+        List<FixBS> empty = FixBS.choices(3, 0).toList();
+        assertEquals(List.of(new FixBS(3)), empty);
     }
 
     @Test
