@@ -1136,7 +1136,7 @@ public class FixBSTest {
     }
 
     @Test
-    public void test_isEmpty() {
+    public void test_isEmptyFull() {
         FixBS bs = new FixBS(500);
         assertTrue(bs.isEmpty());
         // at bitset element 0
@@ -1157,6 +1157,26 @@ public class FixBSTest {
         bs.clear();
         bs.set(511);
         assertFalse(bs.isEmpty());
+
+        FixBS stray = FixBS.of(5, 0, 1, 2, 3, 5);
+        assertFalse(stray.isFull(5));
+
+        FixBS bs64 = new FixBS(64);
+        bs64.set(0, 64);
+        assertTrue(bs64.isFull(64));
+        bs64.clear(63);
+        assertFalse(bs64.isFull(64));
+
+        FixBS strayMulti = new FixBS(128);
+        strayMulti.set(0, 68);
+        strayMulti.set(70);
+        assertFalse(strayMulti.isFull(69));
+
+        FixBS bs65 = new FixBS(65);
+        bs65.set(0, 65);
+        assertTrue(bs65.isFull(65));
+        bs65.clear(64);
+        assertFalse(bs65.isFull(65));
     }
 
     @Test

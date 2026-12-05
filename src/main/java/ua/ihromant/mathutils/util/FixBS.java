@@ -542,13 +542,21 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     }
 
     public boolean isFull(int desired) {
-        for (int i = 0; i < words.length - 1; i++) {
+        if (len(desired) > words.length) {
+            return false;
+        }
+        int fullWords = desired >>> ADDRESS_BITS_PER_WORD;
+        for (int i = 0; i < fullWords; i++) {
             if (words[i] != -1L) {
                 return false;
             }
         }
         int mod = desired & 63;
-        return Long.bitCount(words[words.length - 1]) == (mod == 0 ? 64 : mod);
+        if (mod == 0) {
+            return true;
+        }
+        long mask = (1L << mod) - 1;
+        return (words[fullWords] & mask) == mask;
     }
 
     public int cardinality(int from) {
