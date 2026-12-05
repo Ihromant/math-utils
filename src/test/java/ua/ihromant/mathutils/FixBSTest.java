@@ -1285,4 +1285,23 @@ public class FixBSTest {
         b.or_shifted(FixBS.of(128, 0, 63), 64);
         assertEquals(FixBS.of(128, 0, 64, 127), b);
     }
+
+    @Test
+    void testCopyNewSize() {
+        FixBS bs = FixBS.of(10, 0, 3, 5, 9);
+        FixBS shrunk = bs.copy(5);
+        assertEquals(FixBS.of(5, 0, 3), shrunk);
+        assertEquals(2, shrunk.cardinality());
+
+        FixBS multi = FixBS.of(100, 0, 63, 64, 65, 99);
+        FixBS shrunkMulti = multi.copy(65);
+        assertEquals(FixBS.of(65, 0, 63, 64), shrunkMulti);
+        assertEquals(3, shrunkMulti.cardinality());
+
+        assertEquals(FixBS.of(64, 0, 63), multi.copy(64));
+
+        assertEquals(new FixBS(0), multi.copy(0));
+
+        assertEquals(FixBS.of(128, 0, 3, 5, 9), bs.copy(128));
+    }
 }

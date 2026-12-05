@@ -306,7 +306,12 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     }
 
     public FixBS copy(int newSize) {
-        return new FixBS(Arrays.copyOf(words, len(newSize)));
+        long[] res = Arrays.copyOf(words, len(newSize));
+        int mod = newSize & 63;
+        if (mod != 0) {
+            res[res.length - 1] &= (1L << mod) - 1;
+        }
+        return new FixBS(res);
     }
 
     public IntStream stream() {
