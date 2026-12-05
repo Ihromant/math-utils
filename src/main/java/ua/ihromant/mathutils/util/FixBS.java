@@ -232,6 +232,9 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
 
     public int length() {
         int wiu = words.length;
+        if (wiu == 0) {
+            return 0;
+        }
         while (wiu > 0 && words[--wiu] == 0) {
         }
         return BITS_PER_WORD * wiu + (BITS_PER_WORD - Long.numberOfLeadingZeros(words[wiu]));

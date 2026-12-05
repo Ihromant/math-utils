@@ -71,6 +71,8 @@ public class FixBSTest {
 
     @Test
     public void testLength() {
+        assertEquals(0, new FixBS(0).length());
+        assertEquals(0, new FixBS(10).length());
         FixBS fbs = new FixBS(193);
         assertEquals(0, fbs.length());
         fbs.set(192);
