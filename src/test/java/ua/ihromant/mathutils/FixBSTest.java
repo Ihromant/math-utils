@@ -1310,26 +1310,28 @@ public class FixBSTest {
         int[] sizes = {1, 5, 63, 64, 65, 127, 128, 129, 195};
 
         for (int v : sizes) {
-            FixBS base = randomBS(v);
-            FixBS that = randomBS(v);
+            for (int i = 0; i < 10000; i++) {
+                FixBS base = randomBS(v);
+                FixBS that = randomBS(v);
 
-            for (int cut = 0; cut < v; cut++) {
-                FixBS expectedOr = base.copy();
-                FixBS expectedDiff = base.copy();
-                for (int p = 0; p < v; p++) {
-                    if (that.get((p + cut) % v)) {
-                        expectedOr.set(p);
-                        expectedDiff.clear(p);
+                for (int cut = 0; cut < v; cut++) {
+                    FixBS expectedOr = base.copy();
+                    FixBS expectedDiff = base.copy();
+                    for (int p = 0; p < v; p++) {
+                        if (that.get((p + cut) % v)) {
+                            expectedOr.set(p);
+                            expectedDiff.clear(p);
+                        }
                     }
+
+                    FixBS actualOr = base.copy();
+                    actualOr.orModuleShifted(that, v, cut);
+                    assertEquals(expectedOr, actualOr, "orModuleShifted failed for v=" + v + ", cut=" + cut);
+
+                    FixBS actualDiff = base.copy();
+                    actualDiff.diffModuleShifted(that, v, cut);
+                    assertEquals(expectedDiff, actualDiff, "diffModuleShifted failed for v=" + v + ", cut=" + cut);
                 }
-
-                FixBS actualOr = base.copy();
-                actualOr.orModuleShifted(that, v, cut);
-                assertEquals(expectedOr, actualOr, "orModuleShifted failed for v=" + v + ", cut=" + cut);
-
-                FixBS actualDiff = base.copy();
-                actualDiff.diffModuleShifted(that, v, cut);
-                assertEquals(expectedDiff, actualDiff, "diffModuleShifted failed for v=" + v + ", cut=" + cut);
             }
         }
     }
