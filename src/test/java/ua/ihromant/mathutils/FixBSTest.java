@@ -67,6 +67,14 @@ public class FixBSTest {
         assertEquals(45, fbs.cardinality(40));
         assertEquals(80, fbs.cardinality(5));
         assertEquals(10, fbs.cardinality(75));
+        assertEquals(0, new FixBS(0).cardinality(0));
+
+        FixBS bs128 = FixBS.of(128, 0, 63, 64, 127);
+        assertEquals(4, bs128.cardinality(0));
+        assertEquals(3, bs128.cardinality(63));
+        assertEquals(2, bs128.cardinality(64));
+        assertEquals(1, bs128.cardinality(65));
+        assertEquals(0, bs128.cardinality(128));
     }
 
     @Test

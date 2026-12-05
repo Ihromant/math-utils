@@ -561,6 +561,9 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
 
     public int cardinality(int from) {
         int idx = wordIndex(from);
+        if (idx >= words.length) {
+            return 0;
+        }
         int sum = Long.bitCount(words[idx] >>> (from & 63));
         for (int i = idx + 1; i < words.length; i++) {
             sum += Long.bitCount(words[i]);
