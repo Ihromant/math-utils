@@ -1,12 +1,10 @@
 package ua.ihromant.mathutils.group;
 
 import lombok.Setter;
-import ua.ihromant.mathutils.IntList;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 public class TableGroup implements Group {
     private final int order;
@@ -28,24 +26,42 @@ public class TableGroup implements Group {
     public TableGroup(String label, int[][] operationTable) {
         this.order = operationTable.length;
         this.operationTable = operationTable;
-        this.inverses = Arrays.stream(operationTable).mapToInt(arr -> IntStream.range(0, operationTable.length).filter(j -> arr[j] == 0).findAny().orElseThrow()).toArray();
-        IntList[] roots = IntStream.range(0, operationTable.length).mapToObj(_ -> new IntList(operationTable.length)).toArray(IntList[]::new);
-        for (int i = 0; i < operationTable.length; i++) {
-            int sqr = operationTable[i][i];
-            roots[sqr].add(i);
-        }
-        this.squareRoots = Arrays.stream(roots).map(IntList::toArray).toArray(int[][]::new);
-        this.orders = new int[operationTable.length];
-        this.powers = new int[operationTable.length][operationTable.length + 1];
-        for (int el = 0; el < operationTable.length; el++) {
-            int comb = 0;
-            for (int ord = 1; ord <= operationTable.length; ord++) {
-                comb = op(comb, el);
-                if (comb == 0 && orders[el] == 0) {
-                    orders[el] = ord;
+        this.inverses = new int[order];
+        for (int i = 0; i < order; i++) {
+            int[] row = operationTable[i];
+            for (int j = 0; j < order; j++) {
+                if (row[j] == 0) {
+                    inverses[i] = j;
+                    break;
                 }
-                powers[el][ord] = comb;
             }
+        }
+        int[] rootCounts = new int[order];
+        for (int i = 0; i < order; i++) {
+            rootCounts[operationTable[i][i]]++;
+        }
+        this.squareRoots = new int[order][];
+        for (int i = 0; i < order; i++) {
+            squareRoots[i] = new int[rootCounts[i]];
+        }
+        Arrays.fill(rootCounts, 0);
+        for (int i = 0; i < order; i++) {
+            int sqr = operationTable[i][i];
+            squareRoots[sqr][rootCounts[sqr]++] = i;
+        }
+        this.orders = new int[order];
+        this.powers = new int[order][];
+        int[] buf = new int[order];
+        for (int el = 0; el < order; el++) {
+            buf[0] = 0;
+            int ord = 1;
+            int comb = el;
+            while (comb != 0) {
+                buf[ord++] = comb;
+                comb = operationTable[comb][el];
+            }
+            orders[el] = ord;
+            powers[el] = Arrays.copyOf(buf, ord);
         }
         this.label = label;
     }
@@ -72,7 +88,7 @@ public class TableGroup implements Group {
 
     @Override
     public int mul(int a, int cff) {
-        return powers[a][cff];
+        return powers[a][Math.floorMod(cff, orders[a])];
     }
 
     @Override
