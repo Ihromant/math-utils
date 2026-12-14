@@ -3,6 +3,7 @@ package ua.ihromant.mathutils.group;
 import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.util.FixBS;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -19,15 +20,6 @@ public class PermutationGroup implements Group {
                 .filter(perm -> !even || Combinatorics.parity(perm) % 2 == 0).toArray(int[][]::new));
     }
 
-    public PermutationGroup(int[][] permutations) {
-        this.permutations = permutations;
-        Arrays.sort(permutations, Combinatorics::compareArr);
-        this.lookup = new HashMap<>();
-        for (int i = 0; i < permutations.length; i++) {
-            lookup.put(new Wrap(permutations[i]), i);
-        }
-    }
-
     public PermutationGroup subset(FixBS set) {
         int[][] res = new int[set.cardinality()][];
         int cnt = 0;
@@ -37,22 +29,40 @@ public class PermutationGroup implements Group {
         return new PermutationGroup(res);
     }
 
+    public PermutationGroup(int[][] permutations) {
+        this.permutations = permutations;
+        Arrays.sort(permutations, Combinatorics::compareArr);
+        this.lookup = HashMap.newHashMap(permutations.length);
+        for (int i = 0; i < permutations.length; i++) {
+            lookup.put(new Wrap(permutations[i]), i);
+        }
+    }
+
     public static PermutationGroup byGenerators(int[][] base) {
+        int[] id = IntStream.range(0, base[0].length).toArray();
         Set<Wrap> result = new HashSet<>();
-        result.add(new Wrap(IntStream.range(0, base[0].length).toArray()));
-        boolean added;
-        do {
-            added = false;
-            for (Wrap el : result.toArray(Wrap[]::new)) {
-                for (int[] gen : base) {
-                    Wrap xy = new Wrap(comb(gen, el.arr));
-                    Wrap yx = new Wrap(comb(el.arr, gen));
-                    added = result.add(xy) || added;
-                    added = result.add(yx) || added;
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        result.add(new Wrap(id));
+        queue.add(id);
+        while (!queue.isEmpty()) {
+            int[] el = queue.poll();
+            for (int[] gen : base) {
+                int[] next = comb(el, gen);
+                if (result.add(new Wrap(next))) {
+                    queue.add(next);
                 }
             }
-        } while (added);
+        }
         return new PermutationGroup(result.stream().map(Wrap::arr).toArray(int[][]::new));
+    }
+
+    public static boolean identity(int[] perm) {
+        for (int i = 0; i < perm.length; i++) {
+            if (perm[i] != i) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public boolean contains(int[] perm) {
@@ -112,10 +122,6 @@ public class PermutationGroup implements Group {
 
     public int[][] permutations() {
         return permutations;
-    }
-
-    public static boolean identity(int[] perm) {
-        return IntStream.range(0, perm.length).allMatch(i -> i == perm[i]);
     }
 
     public static PermutationGroup mathieu11() {
