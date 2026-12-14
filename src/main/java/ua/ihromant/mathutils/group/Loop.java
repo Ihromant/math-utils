@@ -2,7 +2,6 @@ package ua.ihromant.mathutils.group;
 
 import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.IntList;
-import ua.ihromant.mathutils.QuickFind;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -208,37 +207,45 @@ public interface Loop {
             cons.accept(currMap.map());
             return;
         }
+        int order = order();
         int gen = gens[idx];
         int ord = order(gen);
+        int[] queue = new int[order];
         ex: for (int suitVal : byOrders[ord]) {
             if (currMap.vals.get(suitVal)) {
                 continue;
             }
             PartMap nextMap = currMap.copy();
             nextMap.set(gen, suitVal);
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextMap.keys.toArray()) {
-                    for (int i = 0; i <= idx; i++) {
-                        int b = gens[i];
-                        int ab = op(a, b);
-                        int mapAB = op(nextMap.map[a], nextMap.map[b]);
-                        Boolean res = nextMap.set(ab, mapAB);
-                        if (res == null) {
-                            continue ex;
-                        }
-                        added = added || res;
-                        int ba = op(b, a);
-                        int mapBA = op(nextMap.map[b], nextMap.map[a]);
-                        res = nextMap.set(ba, mapBA);
-                        if (res == null) {
-                            continue ex;
-                        }
-                        added = added || res;
+            int head = 0;
+            int tail = 0;
+            for (int k = nextMap.keys.nextSetBit(0); k >= 0; k = nextMap.keys.nextSetBit(k + 1)) {
+                queue[tail++] = k;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                int mapA = nextMap.map[a];
+                for (int i = 0; i <= idx; i++) {
+                    int b = gens[i];
+                    int mapB = nextMap.map[b];
+                    int ab = op(a, b);
+                    int res = nextMap.set(ab, op(mapA, mapB));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ab;
+                    }
+                    int ba = op(b, a);
+                    res = nextMap.set(ba, op(mapB, mapA));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ba;
                     }
                 }
-            } while (added);
+            }
             findAuth(gens, nextMap, idx + 1, byOrders, cons);
         }
     }
@@ -290,17 +297,18 @@ public interface Loop {
             return new PartMap(keys.copy(), vals.copy(), map.clone());
         }
 
-        public Boolean set(int key, int val) {
+        // Returns -1 on conflict, 0 if already mapped consistently, 1 if newly added.
+        public int set(int key, int val) {
             if (keys.get(key)) {
-                return map[key] == val ? Boolean.FALSE : null;
+                return map[key] == val ? 0 : -1;
             } else {
                 if (vals.get(val)) {
-                    return null;
+                    return -1;
                 }
                 keys.set(key);
                 vals.set(val);
                 map[key] = val;
-                return Boolean.TRUE;
+                return 1;
             }
         }
     }
