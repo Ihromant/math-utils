@@ -55,10 +55,20 @@ public class PrimeLinearSpace implements LinearSpace {
         return (v / powList[crd]) % p;
     }
 
+    public int add(int a, int b) {
+        return addTable != null ? addTable[a][b] : addByDef(a, b);
+    }
+
     @Override
     public int add(int... numbers) {
-        return addTable != null ? numbers.length == 2 ? addTable[numbers[0]][numbers[1]]
-                : Arrays.stream(numbers).reduce(0, (i, j) -> addTable[i][j]) : addByDef(numbers);
+        if (addTable != null) {
+            int res = 0;
+            for (int num : numbers) {
+                res = addTable[res][num];
+            }
+            return res;
+        }
+        return addByDef(numbers);
     }
 
     private int addByDef(int... numbers) {
@@ -106,12 +116,13 @@ public class PrimeLinearSpace implements LinearSpace {
     @Override
     public FixBS hull(int... arr) {
         FixBS bs = new FixBS(cardinality());
-        for (int i = 0; i < powList[arr.length]; i++) {
-            int[] mul = new int[arr.length];
+        int cap = powList[arr.length];
+        for (int i = 0; i < cap; i++) {
+            int sum = 0;
             for (int j = 0; j < arr.length; j++) {
-                mul[j] = mul(crd(i, j), arr[j]);
+                sum = add(sum, mul(crd(i, j), arr[j]));
             }
-            bs.set(add(mul));
+            bs.set(sum);
         }
         bs.clear(0);
         return bs;
@@ -174,11 +185,11 @@ public class PrimeLinearSpace implements LinearSpace {
     private Bijection toBijection(int[] baseMap) {
         int[] arr = new int[powList[n]];
         for (int i = 0; i < arr.length; i++) {
-            int[] muls = new int[n];
-            for (int j = 0; j < muls.length; j++) {
-                muls[j] = mul(crd(i, j), baseMap[j]);
+            int sum = 0;
+            for (int j = 0; j < n; j++) {
+                sum = add(sum, mul(crd(i, j), baseMap[j]));
             }
-            arr[i] = add(muls);
+            arr[i] = sum;
         }
         return new Bijection(arr);
     }
