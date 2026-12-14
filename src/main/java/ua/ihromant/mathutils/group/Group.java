@@ -169,46 +169,73 @@ public interface Group extends Loop {
     }
 
     default List<SubGroup[]> gSpaceConfigs(int... orbits) {
-        List<SubGroup[]> result = new ArrayList<>();
+        int order = order();
+        int[] sizes = new int[orbits.length];
+        for (int i = 0; i < orbits.length; i++) {
+            if (orbits[i] <= 0 || order % orbits[i] != 0) {
+                return List.of();
+            }
+            sizes[i] = order / orbits[i];
+        }
         Map<Integer, List<SubGroup>> grouped = subGroups().stream().collect(Collectors.groupingBy(Group::order));
+        for (int size : sizes) {
+            if (!grouped.containsKey(size)) {
+                return List.of();
+            }
+        }
         grouped.values().forEach(sgs -> sgs.sort(Comparator.comparing(SubGroup::elems)));
-        int[] sizes = Arrays.stream(orbits).map(i -> order() / i).toArray();
-        List<int[]> auths = Arrays.asList(auth());
-        gSpaceConfigs(grouped, sizes, auths, new SubGroup[sizes.length], 0, result::add);
+        List<SubGroup[]> result = new ArrayList<>();
+        gSpaceConfigs(grouped, sizes, Arrays.asList(auth()), new SubGroup[sizes.length], 0, 0, result::add);
         return result;
     }
 
-    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, int[] sizes, List<int[]> auths, SubGroup[] subs, int idx, Consumer<SubGroup[]> cons) {
+    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, int[] sizes, List<int[]> blockAuths,
+                               SubGroup[] subs, int idx, int blockStart, Consumer<SubGroup[]> cons) {
         if (idx == subs.length) {
             cons.accept(subs.clone());
             return;
         }
         List<SubGroup> ofSize = grouped.get(sizes[idx]);
-        boolean prevSame = idx > 0 && sizes[idx - 1] == sizes[idx];
-        if (ofSize.size() == 1) {
-            subs[idx] = ofSize.getFirst();
-            gSpaceConfigs(grouped, sizes, auths, subs, idx + 1, cons);
-        } else {
-            ex: for (SubGroup sub : ofSize) {
-                if (prevSame && sub.elems().compareTo(subs[idx - 1].elems()) < 0) {
-                    continue;
-                }
-                List<int[]> fixingAuths = new ArrayList<>();
-                for (int[] aut : auths) {
-                    FixBS next = new FixBS(order());
-                    for (int el : sub.arr()) {
-                        next.set(aut[el]);
+        boolean prevSame = idx > blockStart;
+        boolean nextSame = idx + 1 < sizes.length && sizes[idx + 1] == sizes[idx];
+        int order = order();
+        ex: for (SubGroup sub : ofSize) {
+            if (prevSame && sub.elems().compareTo(subs[idx - 1].elems()) < 0) {
+                continue;
+            }
+            subs[idx] = sub;
+            if (nextSame) {
+                gSpaceConfigs(grouped, sizes, blockAuths, subs, idx + 1, blockStart, cons);
+            } else {
+                int blockLen = idx - blockStart + 1;
+                List<int[]> nextAuths = new ArrayList<>();
+                FixBS[] img = new FixBS[blockLen];
+                for (int[] aut : blockAuths) {
+                    for (int k = 0; k < blockLen; k++) {
+                        FixBS mapped = new FixBS(order);
+                        for (int el : subs[blockStart + k].arr()) {
+                            mapped.set(aut[el]);
+                        }
+                        img[k] = mapped;
                     }
-                    int comp = next.compareTo(sub.elems());
+                    if (blockLen > 1) {
+                        Arrays.sort(img);
+                    }
+                    int comp = 0;
+                    for (int k = 0; k < blockLen; k++) {
+                        comp = img[k].compareTo(subs[blockStart + k].elems());
+                        if (comp != 0) {
+                            break;
+                        }
+                    }
                     if (comp < 0) {
                         continue ex;
                     }
                     if (comp == 0) {
-                        fixingAuths.add(aut);
+                        nextAuths.add(aut);
                     }
                 }
-                subs[idx] = sub;
-                gSpaceConfigs(grouped, sizes, fixingAuths, subs, idx + 1, cons);
+                gSpaceConfigs(grouped, sizes, nextAuths, subs, idx + 1, idx + 1, cons);
             }
         }
     }
