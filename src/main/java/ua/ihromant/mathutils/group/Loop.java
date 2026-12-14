@@ -1,7 +1,6 @@
 package ua.ihromant.mathutils.group;
 
 import ua.ihromant.mathutils.Combinatorics;
-import ua.ihromant.mathutils.IntList;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -188,18 +187,61 @@ public interface Loop {
     }
 
     default int[] gens() {
-        AtomicReference<int[]> ar = new AtomicReference<>();
-        ar.set(IntStream.range(0, order()).toArray());
-        IntStream.range(1, order()).parallel().forEach(gen -> {
-            IntList list = new IntList(order());
-            list.add(gen);
+        int ord = order();
+        AtomicReference<int[]> ar = new AtomicReference<>(IntStream.range(0, ord).toArray());
+        IntStream.range(1, ord).parallel().forEach(gen -> {
             FixBS cycle = cycle(gen);
-            if (cycle.nextSetBit(1) < gen) {
+            if (cycle.nextSetBit(1) < gen && !cycle.isFull(ord)) {
                 return;
             }
-            gens(new int[]{gen}, cycle(gen), ar);
+            gens(new int[]{gen}, cycle, ar);
         });
         return ar.get();
+    }
+
+    private void gens(int[] gens, FixBS currGroup, AtomicReference<int[]> currGens) {
+        int ord = order();
+        int sz = gens.length;
+        if (currGroup.isFull(ord)) {
+            currGens.updateAndGet(old -> old.length > sz ? gens : old);
+            return;
+        }
+        int[] queue = new int[ord];
+        ex: for (int gen = currGroup.nextClearBit(gens[sz - 1] + 1); gen >= 0 && gen < ord; gen = currGroup.nextClearBit(gen + 1)) {
+            if (sz + 1 >= currGens.get().length) {
+                return;
+            }
+            int[] nextGens = Arrays.copyOf(gens, sz + 1);
+            nextGens[sz] = gen;
+            FixBS nextGroup = currGroup.copy();
+            int head = 0;
+            int tail = 0;
+            for (int el = currGroup.nextSetBit(0); el >= 0; el = currGroup.nextSetBit(el + 1)) {
+                queue[tail++] = el;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                for (int b : nextGens) {
+                    int ab = op(a, b);
+                    if (!nextGroup.get(ab)) {
+                        if (ab < gen) {
+                            continue ex;
+                        }
+                        nextGroup.set(ab);
+                        queue[tail++] = ab;
+                    }
+                    int ba = op(b, a);
+                    if (!nextGroup.get(ba)) {
+                        if (ba < gen) {
+                            continue ex;
+                        }
+                        nextGroup.set(ba);
+                        queue[tail++] = ba;
+                    }
+                }
+            }
+            gens(nextGens, nextGroup, currGens);
+        }
     }
 
     private void findAuth(int[] gens, PartMap currMap, int idx, int[][] byOrders, Consumer<int[]> cons) {
@@ -247,48 +289,6 @@ public interface Loop {
                 }
             }
             findAuth(gens, nextMap, idx + 1, byOrders, cons);
-        }
-    }
-
-    private void gens(int[] gens, FixBS currGroup, AtomicReference<int[]> currGens) {
-        int ord = order();
-        int sz = gens.length;
-        if (currGroup.isFull(ord)) {
-            currGens.updateAndGet(old -> old.length > sz ? gens : old);
-        }
-        ex: for (int gen = currGroup.nextClearBit(gens[sz - 1]); gen >= 0 && gen < ord; gen = currGroup.nextClearBit(gen + 1)) {
-            int len = currGens.get().length;
-            if (sz + 1 >= len) {
-                return;
-            }
-            int[] nextGens = Arrays.copyOf(gens, sz + 1);
-            nextGens[sz] = gen;
-            FixBS nextGroup = currGroup.copy();
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextGroup.toArray()) {
-                    for (int b : nextGens) {
-                        int ab = op(a, b);
-                        if (!currGroup.get(ab) && ab < gen) {
-                            continue ex;
-                        }
-                        if (!nextGroup.get(ab)) {
-                            added = true;
-                            nextGroup.set(ab);
-                        }
-                        int ba = op(b, a);
-                        if (!currGroup.get(ba) && ba < gen) {
-                            continue ex;
-                        }
-                        if (!nextGroup.get(ba)) {
-                            added = true;
-                            nextGroup.set(ba);
-                        }
-                    }
-                }
-            } while (added);
-            gens(nextGens, nextGroup, currGens);
         }
     }
 
