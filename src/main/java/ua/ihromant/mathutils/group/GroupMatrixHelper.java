@@ -64,134 +64,91 @@ public class GroupMatrixHelper {
     }
 
     public int mulVec(int a, int vec) {
-        return fromVec(multiply(toMatrix(a), toVec(vec)));
-    }
-
-    private int[] multiply(int[][] first, int[] arr) {
-        int[] result = new int[first.length];
-        for (int i = 0; i < first.length; i++) {
+        int result = 0;
+        int weight = 1;
+        for (int i = 0; i < n; i++) {
+            int seqI = sequence[i];
             int sum = 0;
-            for (int j = 0; j < first.length; j++) {
-                sum = sum + first[i][j] * arr[j];
+            int v = vec;
+            for (int j = 0; j < n; j++) {
+                int seqJ = sequence[j];
+                sum += (a % seqI) * (v % seqJ);
+                a /= seqI;
+                v /= seqJ;
             }
-            result[i] = sum % sequence[i];
+            result += (sum % seqI) * weight;
+            weight *= seqI;
         }
         return result;
     }
 
     private int[] generateMapGl() {
         int[] result = new int[matCount];
-        for (int i = 0; i < matCount; i++) {
-            try {
-                int[][] matrix = toMatrix(i);
-                int[][] conjMatrix = new int[n][n];
-                for (int j = 0; j < n; j++) {
-                    conjMatrix[j][j] = sequence[j] / p;
-                }
-                int[][] multiplied = multiply(matrix, conjMatrix);
-                int[][] divided = new int[n][n];
-                for (int j = 0; j < n; j++) {
-                    int rowMultiplier = sequence[j] / p;
-                    for (int k = 0; k < n; k++) {
-                        if (multiplied[j][k] % rowMultiplier != 0) {
-                            throw new ArithmeticException();
-                        }
-                        divided[j][k] = multiplied[j][k] / rowMultiplier;
+        int[] mults = new int[n];
+        for (int i = 0; i < n; i++) {
+            mults[i] = sequence[i] / p;
+        }
+        int[] invP = new int[p];
+        invP[1] = 1;
+        for (int i = 2; i < p; i++) {
+            invP[i] = p - (p / i) * invP[p % i] % p;
+        }
+        int[][] divided = new int[n][n];
+        outer: for (int i = 0; i < matCount; i++) {
+            int a = i;
+            for (int j = 0; j < n; j++) {
+                int seqJ = sequence[j];
+                int rowMult = mults[j];
+                int[] row = divided[j];
+                for (int k = 0; k < n; k++) {
+                    int entry = a % seqJ;
+                    a /= seqJ;
+                    int prod = (entry * mults[k]) % seqJ;
+                    if (prod % rowMult != 0) {
+                        continue outer;
                     }
+                    row[k] = prod / rowMult;
                 }
-                int det = determinant(divided);
-                if (det % p == 0) {
-                    throw new ArithmeticException();
-                }
+            }
+            if (isInvertibleModP(divided, n, p, invP)) {
                 result[i] = i;
-            } catch (ArithmeticException e) {
-                // ok
             }
         }
         return result;
     }
 
-    private static int determinant(int[][] intMatrix) {
-        Rational[][] matrix = Arrays.stream(intMatrix).map(arr -> Arrays.stream(arr).mapToObj(Rational::of).toArray(Rational[]::new)).toArray(Rational[][]::new);
-        int n = matrix.length;
-        Rational det = Rational.of(1);
-        boolean sign = true;
-
+    private static boolean isInvertibleModP(int[][] a, int n, int p, int[] invP) {
         for (int i = 0; i < n; i++) {
-            if (matrix[i][i].isZero()) {
-                boolean swapped = false;
-                for (int j = i + 1; j < n; j++) {
-                    if (!matrix[j][i].isZero()) {
-                        swapRows(matrix, i, j);
-                        sign = !sign;
-                        swapped = true;
-                        break;
-                    }
-                }
-                if (!swapped) {
-                    return 0;
-                }
+            int pivot = i;
+            while (pivot < n && a[pivot][i] == 0) {
+                pivot++;
             }
-
+            if (pivot == n) {
+                return false;
+            }
+            if (pivot != i) {
+                int[] tmp = a[i];
+                a[i] = a[pivot];
+                a[pivot] = tmp;
+            }
+            int inv = invP[a[i][i]];
             for (int j = i + 1; j < n; j++) {
-                if (!matrix[j][i].isZero()) {
-                    Rational scale = matrix[j][i].div(matrix[i][i]);
-                    for (int k = i; k < n; k++) {
-                        matrix[j][k] = matrix[j][k].sub(scale.mul(matrix[i][k]));
+                int factor = a[j][i];
+                if (factor != 0) {
+                    int scale = (factor * inv) % p;
+                    for (int k = i + 1; k < n; k++) {
+                        int val = a[j][k] - scale * a[i][k];
+                        a[j][k] = ((val % p) + p) % p;
                     }
                 }
             }
         }
-
-        for (int i = 0; i < n; i++) {
-            det = det.mul(matrix[i][i]);
-        }
-
-        return sign ? det.asInt() : det.neg().asInt();
+        return true;
     }
 
     private static void swapRows(Rational[][] matrix, int i, int j) {
         Rational[] temp = matrix[i];
         matrix[i] = matrix[j];
         matrix[j] = temp;
-    }
-
-    public static void main(String[] args) {
-        int[][] matrix = {
-                {4, 3, 2},
-                {3, 5, 1},
-                {2, 1, 3}
-        };
-
-        System.out.println(Arrays.deepToString(MatrixInverseFiniteField.inverseMatrix(matrix)));
-        int det = determinant(matrix);
-        System.out.println("Determinant: " + det);
-
-        int[][] matrix1 = {
-                {4, 3, 2},
-                {3, 5, 1},
-                {2, 1, 2}
-        };
-
-        System.out.println(Arrays.deepToString(MatrixInverseFiniteField.inverseMatrix(matrix1)));
-        int det1 = determinant(matrix1);
-        System.out.println("Determinant: " + det1);
-
-        GroupMatrixHelper helper = new GroupMatrixHelper(3, 3, 9);
-        Arrays.stream(helper.gl).forEach(i -> System.out.println(i + "=" + helper.mapGl[i]));
-    }
-
-    private int[][] multiply(int[][] first, int[][] second) {
-        int[][] result = new int[first.length][first.length];
-        for (int i = 0; i < first.length; i++) {
-            for (int j = 0; j < first.length; j++) {
-                int sum = 0;
-                for (int k = 0; k < first.length; k++) {
-                    sum = sum + first[i][k] * second[k][j];
-                }
-                result[i][j] = sum % sequence[i];
-            }
-        }
-        return result;
     }
 }
