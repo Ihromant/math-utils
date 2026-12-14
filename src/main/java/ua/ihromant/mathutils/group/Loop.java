@@ -141,12 +141,13 @@ public interface Loop {
     }
 
     default int[][] innerAuth() {
+        int order = order();
         Set<int[]> result = new TreeSet<>(Combinatorics::compareArr);
-        for (int conj = 0; conj < order(); conj++) {
-            int[] arr = new int[order()];
+        for (int conj = 0; conj < order; conj++) {
+            int[] arr = new int[order];
             int inv = inv(conj);
-            for (int el = 0; el < order(); el++) {
-                arr[el] = op(op(inv, el), conj);
+            for (int el = 0; el < order; el++) {
+                arr[el] = op(op(conj, el), inv);
             }
             result.add(arr);
         }
