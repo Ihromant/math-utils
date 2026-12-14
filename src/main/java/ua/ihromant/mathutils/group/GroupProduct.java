@@ -22,35 +22,52 @@ public record GroupProduct(Group... base) implements Group {
         return result;
     }
 
-    private int[] arrAdd(int[] a, int[] b) {
-        int[] result = new int[a.length];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = base[i].op(a[i], b[i]);
-        }
-        return result;
-    }
-
-    private int[] invArr(int[] a) {
-        int[] result = new int[a.length];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = base[i].inv(a[i]);
-        }
-        return result;
-    }
-
     @Override
     public int op(int a, int b) {
-        return fromArr(arrAdd(toArr(a), toArr(b)));
+        int result = 0;
+        int mult = 1;
+        for (int i = base.length - 1; i >= 0; i--) {
+            Group g = base[i];
+            int m = g.order();
+            result += g.op(a % m, b % m) * mult;
+            mult *= m;
+            a /= m;
+            b /= m;
+        }
+        return result;
     }
 
     @Override
     public int inv(int a) {
-        return fromArr(invArr(toArr(a)));
+        int result = 0;
+        int mult = 1;
+        for (int i = base.length - 1; i >= 0; i--) {
+            Group g = base[i];
+            int m = g.order();
+            result += g.inv(a % m) * mult;
+            mult *= m;
+            a /= m;
+        }
+        return result;
     }
 
     @Override
     public int order() {
-        return Arrays.stream(base).reduce(1, (pr, cg) -> pr * cg.order(), (pr1, pr2) -> pr1 * pr2);
+        int res = 1;
+        for (Group g : base) {
+            res *= g.order();
+        }
+        return res;
+    }
+
+    @Override
+    public boolean isCommutative() {
+        for (Group g : base) {
+            if (!g.isCommutative()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

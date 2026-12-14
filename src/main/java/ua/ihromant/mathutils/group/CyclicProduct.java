@@ -28,35 +28,65 @@ public record CyclicProduct(int... base) implements Group {
         return result;
     }
 
-    private int[] arrAdd(int[] a, int[] b) {
-        int[] result = new int[a.length];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = (a[i] + b[i]) % base[i];
-        }
-        return result;
-    }
-
-    private int[] invArr(int[] a) {
-        int[] result = new int[a.length];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = a[i] == 0 ? 0 : base[i] - a[i];
-        }
-        return result;
-    }
-
     @Override
     public int op(int a, int b) {
-        return fromArr(arrAdd(toArr(a), toArr(b)));
+        int result = 0;
+        int mult = 1;
+        for (int i = base.length - 1; i >= 0; i--) {
+            int m = base[i];
+            int sum = (a % m) + (b % m);
+            if (sum >= m) {
+                sum -= m;
+            }
+            result += sum * mult;
+            mult *= m;
+            a /= m;
+            b /= m;
+        }
+        return result;
     }
 
     @Override
     public int inv(int a) {
-        return fromArr(invArr(toArr(a)));
+        int result = 0;
+        int mult = 1;
+        for (int i = base.length - 1; i >= 0; i--) {
+            int m = base[i];
+            int d = a % m;
+            if (d != 0) {
+                result += (m - d) * mult;
+            }
+            mult *= m;
+            a /= m;
+        }
+        return result;
+    }
+
+    @Override
+    public int mul(int a, int cff) {
+        int result = 0;
+        int mult = 1;
+        for (int i = base.length - 1; i >= 0; i--) {
+            int m = base[i];
+            result += Math.floorMod((long) (a % m) * cff, m) * mult;
+            mult *= m;
+            a /= m;
+        }
+        return result;
     }
 
     @Override
     public int order() {
-        return Arrays.stream(base).reduce(1, (pr, cg) -> pr * cg);
+        int res = 1;
+        for (int b : base) {
+            res *= b;
+        }
+        return res;
+    }
+
+    @Override
+    public boolean isCommutative() {
+        return true;
     }
 
     @Override
@@ -122,7 +152,8 @@ public record CyclicProduct(int... base) implements Group {
                 cff[j] = autIdx % len;
                 autIdx = autIdx / len;
             }
-            for (int el = 0; el < order(); el++) {
+            int order = order();
+            for (int el = 0; el < order; el++) {
                 int[] arr = toArr(el);
                 int[] mapped = new int[arr.length];
                 for (int j = 0; j < helpers.size(); j++) {
