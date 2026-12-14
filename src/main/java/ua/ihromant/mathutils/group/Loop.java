@@ -103,17 +103,21 @@ public interface Loop {
 
     default List<FixBS> conjugationClasses() {
         int order = order();
-        QuickFind qf = new QuickFind(order);
+        FixBS visited = new FixBS(order);
+        List<FixBS> result = new ArrayList<>();
         for (int x = 0; x < order; x++) {
-            for (int g = 0; g < order; g++) {
-                int conj = op(inv(g), op(x, g));
-                if (conj < x) {
-                    qf.union(x, conj);
-                    break;
-                }
+            if (visited.get(x)) {
+                continue;
             }
+            FixBS cls = new FixBS(order);
+            for (int g = 0; g < order; g++) {
+                int conj = conjugate(x, g);
+                cls.set(conj);
+                visited.set(conj);
+            }
+            result.add(cls);
         }
-        return qf.components();
+        return result;
     }
 
     default boolean isCommutative() {
