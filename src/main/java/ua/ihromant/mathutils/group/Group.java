@@ -25,36 +25,43 @@ public interface Group extends Loop {
     }
 
     private void find(FixBS currGroup, int[] gens, Consumer<SubGroup> cons) {
+        int order = order();
         int l = gens.length;
-        int last = l == 0 ? 0 : gens[l - 1];
-        ex: for (int gen = currGroup.nextClearBit(last); gen >= 0 && gen < order(); gen = currGroup.nextClearBit(gen + 1)) {
+        int last = l == 0 ? 1 : gens[l - 1] + 1;
+        int[] queue = new int[order];
+        ex: for (int gen = currGroup.nextClearBit(last); gen >= 0 && gen < order; gen = currGroup.nextClearBit(gen + 1)) {
             int[] nextGens = Arrays.copyOf(gens, l + 1);
             nextGens[l] = gen;
             FixBS nextGroup = currGroup.copy();
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextGroup.toArray()) {
+            int head = 0;
+            int tail = 0;
+            for (int el = currGroup.nextSetBit(0); el >= 0; el = currGroup.nextSetBit(el + 1)) {
+                queue[tail++] = el;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                if (currGroup.get(a)) {
+                    int ab = op(a, gen);
+                    if (!nextGroup.get(ab)) {
+                        if (ab < gen) {
+                            continue ex;
+                        }
+                        nextGroup.set(ab);
+                        queue[tail++] = ab;
+                    }
+                } else {
                     for (int b : nextGens) {
                         int ab = op(a, b);
-                        if (!currGroup.get(ab) && ab < gen) {
-                            continue ex;
-                        }
                         if (!nextGroup.get(ab)) {
-                            added = true;
+                            if (ab < gen) {
+                                continue ex;
+                            }
                             nextGroup.set(ab);
-                        }
-                        int ba = op(b, a);
-                        if (!currGroup.get(ba) && ba < gen) {
-                            continue ex;
-                        }
-                        if (!nextGroup.get(ba)) {
-                            added = true;
-                            nextGroup.set(ba);
+                            queue[tail++] = ab;
                         }
                     }
                 }
-            } while (added);
+            }
             cons.accept(new SubGroup(this, nextGroup));
             find(nextGroup, nextGens, cons);
         }
