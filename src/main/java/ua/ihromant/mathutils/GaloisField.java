@@ -19,6 +19,9 @@ public class GaloisField {
     private final int[] mulInverses;
 
     public GaloisField(int base) {
+        if (base <= 1) {
+            throw new IllegalArgumentException("Cardinality must be a prime power > 1: " + base);
+        }
         this.cardinality = base;
         int[] factors = Combinatorics.factorize(base);
         if (!Arrays.stream(factors).allMatch(f -> f == factors[0])) {
@@ -26,21 +29,26 @@ public class GaloisField {
         }
         this.base = factors[0];
         this.power = factors.length;
-        this.irreducible = power == 1 ? new int[]{1, 0} : IntStream.range(cardinality, base * cardinality)
-                .mapToObj(this::toPolynomial).filter(this::irreducible).findAny().orElseThrow();
-        this.additionTable = new int[base][base];
-        this.multiplicationTable = new int[base][base];
-        this.mulInverses = new int[base];
-        this.addInverses = new int[base];
-        for (int i = 0; i < base; i++) {
-            for (int j = i; j < base; j++) {
+        this.irreducible = power == 1 ? new int[]{1, 0} : IntStream.range(cardinality, 2 * cardinality)
+                .mapToObj(this::toPolynomial).filter(this::irreducible).findFirst().orElseThrow();
+        this.additionTable = new int[cardinality][cardinality];
+        this.multiplicationTable = new int[cardinality][cardinality];
+        this.mulInverses = new int[cardinality];
+        this.addInverses = new int[cardinality];
+        int[][] polys = null;
+        if (power > 1) {
+            polys = new int[cardinality][];
+            for (int i = 0; i < cardinality; i++) {
+                polys[i] = toPolynomial(i);
+            }
+        }
+        for (int i = 0; i < cardinality; i++) {
+            for (int j = i; j < cardinality; j++) {
                 int sum;
                 int product;
                 if (power > 1) {
-                    int[] poly0 = toPolynomial(i);
-                    int[] poly1 = toPolynomial(j);
-                    sum = fromPolynomial(addPoly(poly0, poly1));
-                    product = fromPolynomial(modPoly(mulPoly(poly0, poly1), irreducible));
+                    sum = fromPolynomial(addPoly(polys[i], polys[j]));
+                    product = fromPolynomial(modPoly(mulPoly(polys[i], polys[j]), irreducible));
                 } else {
                     sum = baseAdd(i, j);
                     product = baseMul(i, j);
@@ -49,13 +57,39 @@ public class GaloisField {
                 additionTable[j][i] = sum;
                 multiplicationTable[i][j] = product;
                 multiplicationTable[j][i] = product;
-            }
-            int ii = i;
-            addInverses[i] = IntStream.range(0, cardinality).filter(j -> additionTable[ii][j] == 0).findAny().orElseThrow();
-            if (i != 0) {
-                mulInverses[i] = IntStream.range(0, cardinality).filter(j -> multiplicationTable[ii][j] == 1).findAny().orElseThrow();
+                if (sum == 0) {
+                    addInverses[i] = j;
+                    addInverses[j] = i;
+                }
+                if (product == 1) {
+                    mulInverses[i] = j;
+                    mulInverses[j] = i;
+                }
             }
         }
+    }
+
+    private boolean irreducible(int[] poly) {
+        for (int i = 0; i < base; i++) {
+            if (evalPoly(poly, i) == 0) {
+                return false;
+            }
+        }
+        int maxDeg = power / 2;
+        if (maxDeg < 2) {
+            return true;
+        }
+        int maxDiv = 1;
+        for (int i = 0; i <= maxDeg; i++) {
+            maxDiv *= base;
+        }
+        for (int i = base * base; i < maxDiv; i++) {
+            int[] mod = modPoly(poly, toPolynomial(i));
+            if (mod.length == 1 && mod[0] == 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private int[] trim(int[] poly) {
@@ -89,14 +123,6 @@ public class GaloisField {
             result = trim(addPoly(result, toSubtract));
         }
         return result;
-    }
-
-    private boolean irreducible(int[] poly) {
-        return IntStream.range(0, base).noneMatch(i -> evalPoly(poly, i) == 0) && IntStream.range(base, cardinality).noneMatch(i -> {
-            int[] divisor = toPolynomial(i);
-            int[] mod = modPoly(poly, divisor);
-            return mod.length == 1 && mod[0] == 0;
-        });
     }
 
     private int[] toPolynomial(int i) {
