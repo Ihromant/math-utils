@@ -163,9 +163,20 @@ public interface Group extends Loop {
         return new SubGroup(this, result);
     }
 
+    // A finite group is simple iff every non-trivial conjugacy class generates the whole group
+    // (the closure of a conjugacy class is normal, and any proper non-trivial normal subgroup
+    // contains at least one non-trivial conjugacy class).
     default boolean isSimple() {
-        List<SubGroup> subGroups = subGroups();
-        return subGroups.stream().allMatch(sg -> sg.order() == 1 || sg.order() == order() || !sg.isNormal());
+        int order = order();
+        for (FixBS cc : conjugationClasses()) {
+            if (cc.get(0)) {
+                continue;
+            }
+            if (closure(cc).order() < order) {
+                return false;
+            }
+        }
+        return true;
     }
 
     default List<SubGroup[]> gSpaceConfigs(int... orbits) {
