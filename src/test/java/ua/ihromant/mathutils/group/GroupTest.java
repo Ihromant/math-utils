@@ -17,7 +17,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.IntBinaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -201,44 +200,94 @@ public class GroupTest {
     }
 
     private static void checkAuth(int[][] auths, Group simple) {
-        for (int[] aut : auths) {
-            for (int a = 0; a < simple.order(); a++) {
-                for (int b = 0; b < simple.order(); b++) {
-                    assertEquals(simple.op(aut[a], aut[b]), aut[simple.op(a, b)]);
+        int ord = simple.order();
+        int[][] tbl = simple.asTable().table();
+        IntStream.range(0, auths.length).parallel().forEach(idx -> {
+            int[] aut = auths[idx];
+            if (aut.length != ord || aut[0] != 0) {
+                fail("Invalid automorphism at index " + idx);
+            }
+            boolean[] seen = new boolean[ord];
+            for (int a = 0; a < ord; a++) {
+                int img = aut[a];
+                if (img < 0 || img >= ord || seen[img]) {
+                    fail("Not a bijection at index " + idx);
+                }
+                seen[img] = true;
+            }
+            for (int a = 0; a < ord; a++) {
+                int[] rowA = tbl[a];
+                int[] rowAutA = tbl[aut[a]];
+                for (int b = 0; b < ord; b++) {
+                    if (rowAutA[aut[b]] != aut[rowA[b]]) {
+                        fail("Not a homomorphism at index " + idx + " for (" + a + ", " + b + ")");
+                    }
                 }
             }
-        }
+        });
     }
 
     @Test
     public void testBurnsideAssociativity() {
         BurnsideGroup bg = new BurnsideGroup();
-        IntBinaryOperator op = (x, y) -> bg.op(bg.op(bg.inv(x), y), bg.inv(x));
-        bg.elements().forEach(i -> {
-            assertEquals(i, op.applyAsInt(i, 0));
-            assertEquals(i, op.applyAsInt(0, i));
-            bg.elements().forEach(j -> {
-                assertEquals(op.applyAsInt(i, j), op.applyAsInt(i, j));
-                bg.elements().forEach(k -> assertEquals(op.applyAsInt(i, op.applyAsInt(j, k)), op.applyAsInt(op.applyAsInt(i, j), k)));
-            });
-        });
+        int ord = bg.order();
+        int[][] op = new int[ord][ord];
+        for (int i = 0; i < ord; i++) {
+            int invI = bg.inv(i);
+            for (int j = 0; j < ord; j++) {
+                op[i][j] = bg.op(bg.op(invI, j), invI);
+            }
+            assertEquals(i, op[i][0]);
+            assertEquals(i, op[0][i]);
+        }
+        for (int i = 0; i < ord; i++) {
+            for (int j = 0; j < ord; j++) {
+                int ij = op[i][j];
+                for (int k = 0; k < ord; k++) {
+                    if (op[i][op[j][k]] != op[ij][k]) {
+                        fail("Not associative for (" + i + ", " + j + ", " + k + ")");
+                    }
+                }
+            }
+        }
     }
 
     public static void testCorrectness(Group g, boolean commutative) {
-        Group tg = g.asTable();
-        int nonComm = g.elements().flatMap(i -> {
+        int ord = g.order();
+        int[][] tbl = g.asTable().table();
+        boolean isComm = true;
+        for (int i = 0; i < ord; i++) {
             assertEquals(i, g.op(i, 0));
             assertEquals(i, g.op(0, i));
             int inv = g.inv(i);
             assertEquals(0, g.op(inv, i));
             assertEquals(0, g.op(i, inv));
-            return g.elements().map(j -> {
-                assertEquals(g.op(i, j), tg.op(i, j));
-                g.elements().forEach(k -> assertEquals(g.op(i, g.op(j, k)), g.op(g.op(i, j), k)));
-                return g.op(i, j) != g.op(j, i) ? 1 : 0;
-            });
-        }).sum();
-        assertEquals(commutative, nonComm == 0);
+            int[] rowI = tbl[i];
+            for (int j = 0; j < ord; j++) {
+                int ij = g.op(i, j);
+                if (ij != rowI[j]) {
+                    fail("Table mismatch for (" + i + ", " + j + "): " + ij + " != " + rowI[j]);
+                }
+                if (rowI[j] != tbl[j][i]) {
+                    isComm = false;
+                }
+            }
+        }
+        for (int i = 0; i < ord; i++) {
+            int[] rowI = tbl[i];
+            for (int j = 0; j < ord; j++) {
+                int ij = rowI[j];
+                int[] rowJ = tbl[j];
+                int[] rowIJ = tbl[ij];
+                for (int k = 0; k < ord; k++) {
+                    if (rowI[rowJ[k]] != rowIJ[k]) {
+                        fail("Not associative for (" + i + ", " + j + ", " + k + ")");
+                    }
+                }
+            }
+        }
+        assertEquals(commutative, isComm);
+        assertEquals(commutative, g.isCommutative());
     }
 
     @Test
