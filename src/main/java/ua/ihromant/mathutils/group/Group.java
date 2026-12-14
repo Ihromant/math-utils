@@ -1,5 +1,6 @@
 package ua.ihromant.mathutils.group;
 
+import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -14,6 +15,30 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public interface Group extends Loop {
+    default int expOrder(int a) {
+        int eul = Combinatorics.euler(order());
+        int res = a;
+        for (int i = 1; i < eul + 1; i++) {
+            res = mul(res, a);
+            if (res == a) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    default int exponent(int base, int power) {
+        int result = 1;
+        while (power > 0) {
+            if ((power & 1) == 1) {
+                result = mul(result, base);
+            }
+            base = mul(base, base);
+            power >>>= 1;
+        }
+        return result;
+    }
+
     @Override
     default int mul(int a, int cff) {
         if (cff < 0) {

@@ -32,18 +32,6 @@ public interface Loop {
         return counter;
     }
 
-    default int expOrder(int a) {
-        int eul = Combinatorics.euler(order());
-        int res = a;
-        for (int i = 1; i < eul + 1; i++) {
-            res = mul(res, a);
-            if (res == a) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     String name();
 
     String elementName(int a);
@@ -52,18 +40,6 @@ public interface Loop {
         int result = 0;
         for (int i = 0; i < cff; i++) {
             result = op(a, result);
-        }
-        return result;
-    }
-
-    default int exponent(int base, int power) {
-        int result = 1;
-        while (power > 0) {
-            if (power % 2 == 1) {
-                result = mul(result, base);
-            }
-            base = mul(base, base);
-            power = power / 2;
         }
         return result;
     }
@@ -164,9 +140,11 @@ public interface Loop {
 
     private List<int[]> findAuth(int[] gens) {
         int order = order();
+        int[] orders = new int[order];
         TreeMap<Integer, FixBS> byOrders = new TreeMap<>();
         for (int i = 0; i < order; i++) {
             int ord = order(i);
+            orders[i] = ord;
             byOrders.computeIfAbsent(ord, _ -> new FixBS(order)).set(i);
         }
         int[][] bOrd = new int[byOrders.lastKey() + 1][0];
@@ -174,7 +152,7 @@ public interface Loop {
             bOrd[e.getKey()] = e.getValue().toArray();
         }
         List<int[]> result = Collections.synchronizedList(new ArrayList<>());
-        int ord = order(gens[0]);
+        int ord = orders[gens[0]];
         Arrays.stream(bOrd[ord]).parallel().forEach(v -> {
             PartMap pm = new PartMap(FixBS.of(order, 0), FixBS.of(order, 0), new int[order]);
             for (int i = 1; i < ord; i++) {
@@ -182,9 +160,78 @@ public interface Loop {
                 int val = mul(v, i);
                 pm.set(key, val);
             }
-            findAuth(gens, pm, 1, bOrd, result::add);
+            findAuth(gens, pm, 1, bOrd, orders, result::add);
         });
         return result;
+    }
+
+    private void findAuth(int[] gens, PartMap currMap, int idx, int[][] byOrders, int[] orders, Consumer<int[]> cons) {
+        if (gens.length == idx) {
+            cons.accept(currMap.map());
+            return;
+        }
+        int order = order();
+        int gen = gens[idx];
+        int ord = orders[gen];
+        int[] queue = new int[order];
+        ex: for (int suitVal : byOrders[ord]) {
+            if (currMap.vals.get(suitVal)) {
+                continue;
+            }
+            for (int i = 0; i < idx; i++) {
+                int g = gens[i];
+                int mapG = currMap.map[g];
+                int gGen = op(g, gen);
+                int mapGGen = op(mapG, suitVal);
+                if (orders[gGen] != orders[mapGGen]) {
+                    continue ex;
+                }
+                if (currMap.keys.get(gGen) ? currMap.map[gGen] != mapGGen : currMap.vals.get(mapGGen)) {
+                    continue ex;
+                }
+                int genG = op(gen, g);
+                int mapGenG = op(suitVal, mapG);
+                if (orders[genG] != orders[mapGenG]) {
+                    continue ex;
+                }
+                if (currMap.keys.get(genG) ? currMap.map[genG] != mapGenG : currMap.vals.get(mapGenG)) {
+                    continue ex;
+                }
+            }
+            PartMap nextMap = currMap.copy();
+            nextMap.set(gen, suitVal);
+            int head = 0;
+            int tail = 0;
+            for (int k = nextMap.keys.nextSetBit(0); k >= 0; k = nextMap.keys.nextSetBit(k + 1)) {
+                queue[tail++] = k;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                int mapA = nextMap.map[a];
+                int start = currMap.keys.get(a) ? idx : 0;
+                for (int i = start; i <= idx; i++) {
+                    int b = gens[i];
+                    int mapB = nextMap.map[b];
+                    int ab = op(a, b);
+                    int res = nextMap.set(ab, op(mapA, mapB));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ab;
+                    }
+                    int ba = op(b, a);
+                    res = nextMap.set(ba, op(mapB, mapA));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ba;
+                    }
+                }
+            }
+            findAuth(gens, nextMap, idx + 1, byOrders, orders, cons);
+        }
     }
 
     default int[] gens() {
@@ -242,54 +289,6 @@ public interface Loop {
                 }
             }
             gens(nextGens, nextGroup, currGens);
-        }
-    }
-
-    private void findAuth(int[] gens, PartMap currMap, int idx, int[][] byOrders, Consumer<int[]> cons) {
-        if (gens.length == idx) {
-            cons.accept(currMap.map());
-            return;
-        }
-        int order = order();
-        int gen = gens[idx];
-        int ord = order(gen);
-        int[] queue = new int[order];
-        ex: for (int suitVal : byOrders[ord]) {
-            if (currMap.vals.get(suitVal)) {
-                continue;
-            }
-            PartMap nextMap = currMap.copy();
-            nextMap.set(gen, suitVal);
-            int head = 0;
-            int tail = 0;
-            for (int k = nextMap.keys.nextSetBit(0); k >= 0; k = nextMap.keys.nextSetBit(k + 1)) {
-                queue[tail++] = k;
-            }
-            while (head < tail) {
-                int a = queue[head++];
-                int mapA = nextMap.map[a];
-                for (int i = 0; i <= idx; i++) {
-                    int b = gens[i];
-                    int mapB = nextMap.map[b];
-                    int ab = op(a, b);
-                    int res = nextMap.set(ab, op(mapA, mapB));
-                    if (res < 0) {
-                        continue ex;
-                    }
-                    if (res > 0) {
-                        queue[tail++] = ab;
-                    }
-                    int ba = op(b, a);
-                    res = nextMap.set(ba, op(mapB, mapA));
-                    if (res < 0) {
-                        continue ex;
-                    }
-                    if (res > 0) {
-                        queue[tail++] = ba;
-                    }
-                }
-            }
-            findAuth(gens, nextMap, idx + 1, byOrders, cons);
         }
     }
 
