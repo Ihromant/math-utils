@@ -503,6 +503,53 @@ public class GaloisField {
         return sign ? det : neg(det);
     }
 
+    public int[][] inverseMatrix(int[][] matrix) {
+        int n = matrix.length;
+        int[][] augmented = new int[n][2 * n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(matrix[i], 0, augmented[i], 0, n);
+            augmented[i][n + i] = 1;
+        }
+
+        for (int i = 0; i < n; i++) {
+            if (augmented[i][i] == 0) {
+                boolean swapped = false;
+                for (int k = i + 1; k < n; k++) {
+                    if (augmented[k][i] != 0) {
+                        swapRows(augmented, i, k);
+                        swapped = true;
+                        break;
+                    }
+                }
+                if (!swapped) {
+                    throw new ArithmeticException("Matrix is not invertible in field of cardinality " + cardinality);
+                }
+            }
+
+            int pivotInverse = inverse(augmented[i][i]);
+            int[] pivotRow = augmented[i];
+            for (int j = i; j < 2 * n; j++) {
+                pivotRow[j] = mul(pivotRow[j], pivotInverse);
+            }
+
+            for (int k = 0; k < n; k++) {
+                if (k != i && augmented[k][i] != 0) {
+                    int[] row = augmented[k];
+                    int factor = row[i];
+                    for (int j = i; j < 2 * n; j++) {
+                        row[j] = sub(row[j], mul(factor, pivotRow[j]));
+                    }
+                }
+            }
+        }
+
+        int[][] inverse = new int[n][n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(augmented[i], n, inverse[i], 0, n);
+        }
+        return inverse;
+    }
+
     private static void swapRows(int[][] matrix, int i, int j) {
         int[] temp = matrix[i];
         matrix[i] = matrix[j];

@@ -5,7 +5,6 @@ import lombok.experimental.Accessors;
 import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.Rational;
 import ua.ihromant.mathutils.vector.LinearSpace;
-import ua.ihromant.mathutils.vector.MatrixInverseFiniteField;
 
 import java.util.Arrays;
 import java.util.stream.IntStream;

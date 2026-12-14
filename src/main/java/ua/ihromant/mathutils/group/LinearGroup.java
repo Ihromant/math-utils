@@ -2,7 +2,6 @@ package ua.ihromant.mathutils.group;
 
 import ua.ihromant.mathutils.GaloisField;
 import ua.ihromant.mathutils.vector.LinearSpace;
-import ua.ihromant.mathutils.vector.MatrixInverseFiniteField;
 
 import java.util.Arrays;
 import java.util.function.IntPredicate;
@@ -103,7 +102,7 @@ abstract class LinearGroup implements Group {
 
     @Override
     public int inv(int a) {
-        return mapGl[fromMatrix(MatrixInverseFiniteField.inverseMatrix(toMatrix(gl[a]), fd))];
+        return mapGl[fromMatrix(fd.inverseMatrix(toMatrix(gl[a])))];
     }
 
     @Override
