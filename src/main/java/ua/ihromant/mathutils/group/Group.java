@@ -14,6 +14,24 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public interface Group extends Loop {
+    @Override
+    default int mul(int a, int cff) {
+        if (cff < 0) {
+            a = inv(a);
+            cff = -cff;
+        }
+        int result = 0;
+        int base = a;
+        while (cff > 0) {
+            if ((cff & 1) == 1) {
+                result = op(result, base);
+            }
+            base = op(base, base);
+            cff >>>= 1;
+        }
+        return result;
+    }
+
     default List<SubGroup> subGroups() {
         List<SubGroup> result = new ArrayList<>();
         int order = order();
