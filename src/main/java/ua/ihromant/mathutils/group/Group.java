@@ -140,26 +140,23 @@ public interface Group extends Loop {
     }
 
     default SubGroup closure(FixBS from) {
-        FixBS result = from.copy();
-        int[] arr = from.toArray();
-        boolean added;
-        do {
-            added = false;
-            for (int a : result.toArray()) {
-                for (int b : arr) {
-                    int ab = op(a, b);
-                    if (!result.get(ab)) {
-                        added = true;
-                        result.set(ab);
-                    }
-                    int ba = op(b, a);
-                    if (!result.get(ba)) {
-                        added = true;
-                        result.set(ba);
-                    }
+        int order = order();
+        FixBS result = FixBS.of(order, 0);
+        int[] gens = from.toArray();
+        int[] queue = new int[order];
+        int head = 0;
+        int tail = 0;
+        queue[tail++] = 0;
+        while (head < tail) {
+            int a = queue[head++];
+            for (int b : gens) {
+                int ab = op(a, b);
+                if (!result.get(ab)) {
+                    result.set(ab);
+                    queue[tail++] = ab;
                 }
             }
-        } while (added);
+        }
         return new SubGroup(this, result);
     }
 
