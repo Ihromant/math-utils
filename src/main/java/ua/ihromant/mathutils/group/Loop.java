@@ -117,7 +117,15 @@ public interface Loop {
     }
 
     default boolean isCommutative() {
-        return IntStream.range(1, order()).allMatch(i -> IntStream.range(1, order()).allMatch(j -> op(i, j) == op(j, i)));
+        int ord = order();
+        for (int i = 1; i < ord; i++) {
+            for (int j = i + 1; j < ord; j++) {
+                if (op(i, j) != op(j, i)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     default FixBS cycle(int from) {
