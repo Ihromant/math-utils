@@ -195,16 +195,8 @@ public class GaloisField {
         return additionTable[a][neg(b)];
     }
 
-    public int add(int... vals) {
-        return Arrays.stream(vals).reduce(0, this::add);
-    }
-
     public int mul(int a, int b) {
         return multiplicationTable[a][b];
-    }
-
-    public int mul(int... vals) {
-        return Arrays.stream(vals).reduce(1, this::mul);
     }
 
     public int mulOrder(int a) {
@@ -229,14 +221,6 @@ public class GaloisField {
 
     public IntStream elements() {
         return IntStream.range(0, cardinality);
-    }
-
-    public int power(int a, int b) {
-        int result = 1;
-        for (int i = 0; i < b; i++) {
-            result = mul(result, a);
-        }
-        return result;
     }
 
     public int exponent(int base, int power) {
@@ -283,10 +267,6 @@ public class GaloisField {
 
     public IntStream solve(int[] polynomial) {
         return IntStream.range(0, cardinality).filter(i -> evalPolynomial(polynomial, i) == 0);
-    }
-
-    public IntStream oneRoots(int degree) {
-        return IntStream.range(2, cardinality).filter(i -> power(i, degree) == 1 && IntStream.range(1, degree).noneMatch(dg -> power(i, dg) == 1));
     }
 
     private int fromEuclideanCrd(int x, int y) {
@@ -456,17 +436,45 @@ public class GaloisField {
         return lines;
     }
 
+    public int add(int... vals) {
+        int res = 0;
+        for (int v : vals) {
+            res = additionTable[res][v];
+        }
+        return res;
+    }
+
+    public int mul(int... vals) {
+        int res = 1;
+        for (int v : vals) {
+            res = multiplicationTable[res][v];
+        }
+        return res;
+    }
+
+    public int power(int a, int b) {
+        return exponent(a, b);
+    }
+
+    public IntStream oneRoots(int degree) {
+        return IntStream.range(2, cardinality).filter(i -> mulOrder(i) == degree);
+    }
+
     public int determinant(int[][] matrix) {
         int n = matrix.length;
+        int[][] a = new int[n][];
+        for (int i = 0; i < n; i++) {
+            a[i] = matrix[i].clone();
+        }
         int det = 1;
         boolean sign = true;
 
         for (int i = 0; i < n; i++) {
-            if (matrix[i][i] == 0) {
+            if (a[i][i] == 0) {
                 boolean swapped = false;
                 for (int j = i + 1; j < n; j++) {
-                    if (matrix[j][i] != 0) {
-                        swapRows(matrix, i, j);
+                    if (a[j][i] != 0) {
+                        swapRows(a, i, j);
                         sign = !sign;
                         swapped = true;
                         break;
@@ -477,18 +485,19 @@ public class GaloisField {
                 }
             }
 
+            int invPivot = inverse(a[i][i]);
             for (int j = i + 1; j < n; j++) {
-                if (matrix[j][i] != 0) {
-                    int scale = mul(matrix[j][i], inverse(matrix[i][i]));
+                if (a[j][i] != 0) {
+                    int scale = mul(a[j][i], invPivot);
                     for (int k = i; k < n; k++) {
-                        matrix[j][k] = add(matrix[j][k], neg(mul(scale, matrix[i][k])));
+                        a[j][k] = add(a[j][k], neg(mul(scale, a[i][k])));
                     }
                 }
             }
         }
 
         for (int i = 0; i < n; i++) {
-            det = mul(det, matrix[i][i]);
+            det = mul(det, a[i][i]);
         }
 
         return sign ? det : neg(det);
