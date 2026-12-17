@@ -238,7 +238,19 @@ public class BibdFinder6BenchmarkTest {
             from = filter.nextClearBit(from + 1);
             minMidSpace = minMidSpace + from;
         }
-        int max = first ? (v + nextVal - minMidSpace) / 2 : v - currBlock[2] + currBlock[1] - minMidSpace;
+        int max;
+        if (first) {
+            max = (v + nextVal - minMidSpace) / 2;
+        } else if (last) {
+            max = v - currBlock[2] + currBlock[1];
+        } else {
+            int lastEl = blackList.previousClearBit(v - currBlock[2] + currBlock[1] - 1);
+            int topEl = lastEl;
+            for (int r = k - idx - 1; r > 0 && topEl >= nextVal; r--) {
+                topEl = blackList.previousClearBit(topEl - 1);
+            }
+            max = Math.min(topEl, lastEl - minMidSpace) + 1;
+        }
         for (int el = blackList.nextClearBit(nextVal); el >= 0 && el < max; el = blackList.nextClearBit(el + 1)) {
             if (last) {
                 currBlock[idx] = el;

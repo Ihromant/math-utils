@@ -221,6 +221,26 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
         }
     }
 
+    public int previousClearBit(int fromIndex) {
+        if (fromIndex < 0) {
+            return -1;
+        }
+        int u = wordIndex(fromIndex);
+        if (u >= words.length) {
+            return fromIndex;
+        }
+        long word = ~words[u] & (WORD_MASK >>> -(fromIndex + 1));
+        while (true) {
+            if (word != 0) {
+                return (u + 1) * BITS_PER_WORD - 1 - Long.numberOfLeadingZeros(word);
+            }
+            if (u-- == 0) {
+                return -1;
+            }
+            word = ~words[u];
+        }
+    }
+
     public boolean intersects(FixBS set) {
         for (int i = 0; i < words.length; i++) {
             if ((words[i] & set.words[i]) != 0) {
