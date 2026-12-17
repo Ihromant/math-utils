@@ -321,6 +321,10 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     /**
      * CUSTOM METHODS
      */
+    public void copyFrom(FixBS other) {
+        System.arraycopy(other.words, 0, this.words, 0, words.length);
+    }
+
     public boolean singleIntersection(FixBS snd) {
         boolean fnd = false;
         for (int i = 0; i < words.length; i++) {
