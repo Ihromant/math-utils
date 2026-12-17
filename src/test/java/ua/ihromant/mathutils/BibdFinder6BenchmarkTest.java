@@ -189,12 +189,17 @@ public class BibdFinder6BenchmarkTest {
                 int outDiff = invEl + val;
                 newFilter.set(diff);
                 newFilter.set(outDiff);
-                if (outDiff % 2 == 0) {
-                    newBlackList.set((el + outDiff / 2) % v);
+                if ((outDiff & 1) == 0) {
+                    int mid = el + (outDiff >>> 1);
+                    if (mid < v) {
+                        newBlackList.set(mid);
+                    }
                 }
-                for (int j = 0; j <= idx; j++) {
-                    int nv = block[j];
-                    newBlackList.set((nv + outDiff) % v);
+                for (int j = 0; j < idx; j++) {
+                    int pos = block[j] + outDiff;
+                    if (pos < v) {
+                        newBlackList.set(pos);
+                    }
                 }
             }
             newBlackList.or_shifted(newFilter, el);
