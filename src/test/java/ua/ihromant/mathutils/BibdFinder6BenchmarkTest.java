@@ -195,11 +195,12 @@ public class BibdFinder6BenchmarkTest {
                         newBlackList.set(mid);
                     }
                 }
-                for (int j = 0; j < idx; j++) {
+                for (int j = i; j < idx; j++) {
                     int pos = block[j] + outDiff;
-                    if (pos < v) {
-                        newBlackList.set(pos);
+                    if (pos >= v) {
+                        break;
                     }
+                    newBlackList.set(pos);
                 }
             }
             newBlackList.or_shifted(newFilter, el);
