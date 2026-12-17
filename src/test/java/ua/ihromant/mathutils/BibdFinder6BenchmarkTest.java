@@ -52,7 +52,7 @@ public class BibdFinder6BenchmarkTest {
         int[] multipliers = Combinatorics.multipliers(v);
 
         long t0 = System.nanoTime();
-        List<int[]> firstBlocks = findFirstBlocks(v, k, blocksNeeded, filter, multipliers);
+        List<int[]> firstBlocks = findFirstBlocks(v, k, filter, multipliers);
         long t1 = System.nanoTime();
 
         AtomicInteger rawCount = new AtomicInteger();
@@ -71,7 +71,7 @@ public class BibdFinder6BenchmarkTest {
             int[][] design = new int[blocksNeeded][k];
             System.arraycopy(init, 0, design[0], 0, k);
             State initial = State.forDesign(v, filter, design, k, 1);
-            calcCycles(v, k, design, initial, 2, 1, consumer);
+            calcCycles(initial, 1, 2, 1, consumer);
         });
         long t2 = System.nanoTime();
 
@@ -89,10 +89,10 @@ public class BibdFinder6BenchmarkTest {
         }
     }
 
-    private static List<int[]> findFirstBlocks(int v, int k, int blocksNeeded, FixBS filter, int[] mul) {
+    private static List<int[]> findFirstBlocks(int v, int k, FixBS filter, int[] mul) {
         List<int[]> res = new ArrayList<>();
-        State base = State.forDesign(v, filter, new int[blocksNeeded][k], k, 0);
-        calcFirstCycles(v, k, base, 2, (design, idx) -> {
+        State base = State.forDesign(v, filter, new int[1][k], k, 0);
+        calcFirstCycles(base, 1, 2, (design, idx) -> {
             int[] block = design[0];
             for (int m : mul) {
                 int[] min = minimalTuple(block, m, v, idx);
@@ -148,28 +148,40 @@ public class BibdFinder6BenchmarkTest {
         boolean test(int[][] design, int idx);
     }
 
-    private record State(int[] block, FixBS filter, FixBS blackList) {
+    private record State(int v, int k, int[][] design, FixBS[] filters, FixBS[] blackLists) {
         private static State forDesign(int v, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
-            FixBS filter = baseFilter.copy();
+            int maxDepth = baseDesign.length * k + 1;
+            FixBS[] filters = new FixBS[maxDepth];
+            FixBS[] blackLists = new FixBS[maxDepth];
+            for (int i = 0; i < maxDepth; i++) {
+                filters[i] = new FixBS(v);
+                blackLists[i] = new FixBS(v);
+            }
+            filters[0].copyFrom(baseFilter);
             for (int bi = 0; bi < blockIdx; bi++) {
                 int[] block = baseDesign[bi];
                 for (int i = 0; i < k; i++) {
                     int f = block[i];
                     for (int j = i + 1; j < k; j++) {
                         int s = block[j];
-                        filter.set(v + f - s);
-                        filter.set(s - f);
+                        filters[0].set(v + f - s);
+                        filters[0].set(s - f);
                     }
                 }
             }
-            State state = new State(baseDesign[blockIdx], filter, filter);
-            return state.acceptElem(filter.nextClearBit(1), v, 1);
+            blackLists[0].copyFrom(filters[0]);
+            State state = new State(v, k, baseDesign, filters, blackLists);
+            state.acceptElem(0, blockIdx, filters[0].nextClearBit(1), 1);
+            return state;
         }
 
-        private State acceptElem(int el, int v, int idx) {
+        private void acceptElem(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
             block[idx] = el;
-            FixBS newFilter = filter.copy();
-            FixBS newBlackList = blackList.copy();
+            FixBS newFilter = filters[depth + 1];
+            FixBS newBlackList = blackLists[depth + 1];
+            newFilter.copyFrom(filters[depth]);
+            newBlackList.copyFrom(blackLists[depth]);
             int invEl = v - el;
             for (int i = 0; i < idx; i++) {
                 int val = block[i];
@@ -186,11 +198,12 @@ public class BibdFinder6BenchmarkTest {
                 }
             }
             newBlackList.or_shifted(newFilter, el);
-            return new State(block, newFilter, newBlackList);
         }
 
-        private FixBS acceptLast(int el, int v, int idx) {
-            FixBS newFilter = filter.copy();
+        private void acceptLast(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
+            FixBS newFilter = filters[depth + 1];
+            newFilter.copyFrom(filters[depth]);
             int invEl = v - el;
             for (int i = 0; i < idx; i++) {
                 int val = block[i];
@@ -199,13 +212,16 @@ public class BibdFinder6BenchmarkTest {
                 newFilter.set(diff);
                 newFilter.set(outDiff);
             }
-            return newFilter;
+            blackLists[depth + 1].copyFrom(newFilter);
         }
     }
 
-    private static void calcCycles(int v, int k, int[][] design, State state, int idx, int blockIdx, Tst sink) {
-        FixBS blackList = state.blackList();
-        int[] currBlock = design[blockIdx];
+    private static void calcCycles(State state, int depth, int idx, int blockIdx, Tst sink) {
+        int v = state.v;
+        int k = state.k;
+        FixBS filter = state.filters[depth];
+        FixBS blackList = state.blackLists[depth];
+        int[] currBlock = state.design[blockIdx];
         int nextVal = currBlock[idx - 1] + 1;
         boolean first = idx == 2;
         int midCnt = k - idx - 1;
@@ -213,47 +229,50 @@ public class BibdFinder6BenchmarkTest {
         int from = 0;
         int minMidSpace = 0;
         while (--midCnt >= 0) {
-            from = state.filter.nextClearBit(from + 1);
+            from = filter.nextClearBit(from + 1);
             minMidSpace = minMidSpace + from;
         }
         int max = first ? (v + nextVal - minMidSpace) / 2 : v - currBlock[2] + currBlock[1] - minMidSpace;
         for (int el = blackList.nextClearBit(nextVal); el >= 0 && el < max; el = blackList.nextClearBit(el + 1)) {
             if (last) {
                 currBlock[idx] = el;
-                if (sink.test(design, blockIdx)) {
+                if (sink.test(state.design, blockIdx)) {
                     continue;
                 }
-                FixBS newFilter = state.acceptLast(el, v, idx);
-                State next = new State(design[blockIdx + 1], newFilter, newFilter)
-                        .acceptElem(newFilter.nextClearBit(1), v, 1);
-                calcCycles(v, k, design, next, 2, blockIdx + 1, sink);
+                state.acceptLast(depth, blockIdx, el, idx);
+                int fst = state.filters[depth + 1].nextClearBit(1);
+                state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
+                calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
             } else {
-                State next = state.acceptElem(el, v, idx);
-                calcCycles(v, k, design, next, idx + 1, blockIdx, sink);
+                state.acceptElem(depth, blockIdx, el, idx);
+                calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
             }
         }
     }
 
-    private static void calcFirstCycles(int v, int k, State state, int idx, Tst sink) {
-        FixBS blackList = state.blackList();
-        int[] currBlock = state.block;
+    private static void calcFirstCycles(State state, int depth, int idx, Tst sink) {
+        int v = state.v;
+        int k = state.k;
+        FixBS filter = state.filters[depth];
+        FixBS blackList = state.blackLists[depth];
+        int[] currBlock = state.design[0];
         int nextVal = currBlock[idx - 1] + 1;
         boolean first = idx == 2;
         int midCnt = k - idx - 1;
         int from = 0;
         int minMidSpace = 0;
         while (--midCnt >= 0) {
-            from = state.filter.nextClearBit(from + 1);
+            from = filter.nextClearBit(from + 1);
             minMidSpace = minMidSpace + from;
         }
         int max = first ? (v + nextVal - minMidSpace) / 2 : v - currBlock[2] + currBlock[1] - minMidSpace;
         for (int el = blackList.nextClearBit(nextVal); el >= 0 && el < max; el = blackList.nextClearBit(el + 1)) {
-            State next = state.acceptElem(el, v, idx);
+            state.acceptElem(depth, 0, el, idx);
             int nIdx = idx + 1;
-            if (sink.test(new int[][]{currBlock}, nIdx)) {
+            if (sink.test(state.design, nIdx)) {
                 continue;
             }
-            calcFirstCycles(v, k, next, nIdx, sink);
+            calcFirstCycles(state, depth + 1, nIdx, sink);
         }
     }
 
