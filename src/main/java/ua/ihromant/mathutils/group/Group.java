@@ -1,5 +1,6 @@
 package ua.ihromant.mathutils.group;
 
+import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -14,6 +15,48 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public interface Group extends Loop {
+    default int expOrder(int a) {
+        int eul = Combinatorics.euler(order());
+        int res = a;
+        for (int i = 1; i < eul + 1; i++) {
+            res = mul(res, a);
+            if (res == a) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    default int exponent(int base, int power) {
+        int result = 1;
+        while (power > 0) {
+            if ((power & 1) == 1) {
+                result = mul(result, base);
+            }
+            base = mul(base, base);
+            power >>>= 1;
+        }
+        return result;
+    }
+
+    @Override
+    default int mul(int a, int cff) {
+        if (cff < 0) {
+            a = inv(a);
+            cff = -cff;
+        }
+        int result = 0;
+        int base = a;
+        while (cff > 0) {
+            if ((cff & 1) == 1) {
+                result = op(result, base);
+            }
+            base = op(base, base);
+            cff >>>= 1;
+        }
+        return result;
+    }
+
     default List<SubGroup> subGroups() {
         List<SubGroup> result = new ArrayList<>();
         int order = order();
@@ -25,81 +68,57 @@ public interface Group extends Loop {
     }
 
     private void find(FixBS currGroup, int[] gens, Consumer<SubGroup> cons) {
+        int order = order();
         int l = gens.length;
-        int last = l == 0 ? 0 : gens[l - 1];
-        ex: for (int gen = currGroup.nextClearBit(last); gen >= 0 && gen < order(); gen = currGroup.nextClearBit(gen + 1)) {
+        int last = l == 0 ? 1 : gens[l - 1] + 1;
+        int[] queue = new int[order];
+        ex: for (int gen = currGroup.nextClearBit(last); gen >= 0 && gen < order; gen = currGroup.nextClearBit(gen + 1)) {
             int[] nextGens = Arrays.copyOf(gens, l + 1);
             nextGens[l] = gen;
             FixBS nextGroup = currGroup.copy();
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextGroup.toArray()) {
+            int head = 0;
+            int tail = 0;
+            for (int el = currGroup.nextSetBit(0); el >= 0; el = currGroup.nextSetBit(el + 1)) {
+                queue[tail++] = el;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                if (currGroup.get(a)) {
+                    int ab = op(a, gen);
+                    if (!nextGroup.get(ab)) {
+                        if (ab < gen) {
+                            continue ex;
+                        }
+                        nextGroup.set(ab);
+                        queue[tail++] = ab;
+                    }
+                } else {
                     for (int b : nextGens) {
                         int ab = op(a, b);
-                        if (!currGroup.get(ab) && ab < gen) {
-                            continue ex;
-                        }
                         if (!nextGroup.get(ab)) {
-                            added = true;
+                            if (ab < gen) {
+                                continue ex;
+                            }
                             nextGroup.set(ab);
-                        }
-                        int ba = op(b, a);
-                        if (!currGroup.get(ba) && ba < gen) {
-                            continue ex;
-                        }
-                        if (!nextGroup.get(ba)) {
-                            added = true;
-                            nextGroup.set(ba);
+                            queue[tail++] = ab;
                         }
                     }
                 }
-            } while (added);
+            }
             cons.accept(new SubGroup(this, nextGroup));
             find(nextGroup, nextGens, cons);
         }
     }
 
     default Map<Integer, List<SubGroup>> groupedSubGroups() {
-        Map<Integer, List<SubGroup>> result = new ConcurrentHashMap<>();
-        int order = order();
-        result.put(1, new ArrayList<>(List.of(new SubGroup(this, FixBS.of(order, 0)))));
-        int[][] auths = auth();
-        IntStream.range(1, order).parallel().forEach(i -> {
-            FixBS cycle = cycle(i);
-            if (cycle.nextSetBit(1) < i) {
-                return;
-            }
-            for (int[] arr : auths) {
-                FixBS oElems = new FixBS(order);
-                for (int el = cycle.nextSetBit(0); el >= 0; el = cycle.nextSetBit(el + 1)) {
-                    oElems.set(arr[el]);
-                }
-                if (oElems.compareTo(cycle) < 0) {
-                    return;
-                }
-            }
-            result.computeIfAbsent(cycle.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>()))
-                    .add(new SubGroup(this, cycle));
-            find(cycle, new int[]{i}, sg -> {
-                FixBS elems = sg.elems();
-                for (int[] arr : auths) {
-                    FixBS oElems = new FixBS(order);
-                    for (int el = elems.nextSetBit(0); el >= 0; el = elems.nextSetBit(el + 1)) {
-                        oElems.set(arr[el]);
-                    }
-                    if (oElems.compareTo(elems) < 0) {
-                        return;
-                    }
-                }
-                result.computeIfAbsent(elems.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>())).add(sg);
-            });
-        });
-        result.values().forEach(l -> l.sort(Comparator.comparing(SubGroup::elems)));
-        return result;
+        return groupedSubGroups(auth());
     }
 
     default Map<Integer, List<SubGroup>> subsByConjugation() {
+        return groupedSubGroups(innerAuth());
+    }
+
+    private Map<Integer, List<SubGroup>> groupedSubGroups(int[][] auths) {
         Map<Integer, List<SubGroup>> result = new ConcurrentHashMap<>();
         int order = order();
         result.put(1, new ArrayList<>(List.of(new SubGroup(this, FixBS.of(order, 0)))));
@@ -108,107 +127,140 @@ public interface Group extends Loop {
             if (cycle.nextSetBit(1) < i) {
                 return;
             }
-            for (int conj = 0; conj < order(); conj++) {
-                int inv = inv(conj);
-                FixBS oElems = new FixBS(order);
-                for (int el = cycle.nextSetBit(0); el >= 0; el = cycle.nextSetBit(el + 1)) {
-                    oElems.set(op(inv, op(el, conj)));
-                }
-                if (oElems.compareTo(cycle) < 0) {
-                    return;
-                }
+            if (isCanonical(cycle, auths, order)) {
+                result.computeIfAbsent(cycle.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>()))
+                        .add(new SubGroup(this, cycle));
             }
-            result.computeIfAbsent(cycle.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>()))
-                    .add(new SubGroup(this, cycle));
             find(cycle, new int[]{i}, sg -> {
                 FixBS elems = sg.elems();
-                for (int conj = 0; conj < order(); conj++) {
-                    int inv = inv(conj);
-                    FixBS oElems = new FixBS(order);
-                    for (int el = elems.nextSetBit(0); el >= 0; el = elems.nextSetBit(el + 1)) {
-                        oElems.set(op(inv, op(el, conj)));
-                    }
-                    if (oElems.compareTo(elems) < 0) {
-                        return;
-                    }
+                if (isCanonical(elems, auths, order)) {
+                    result.computeIfAbsent(elems.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>()))
+                            .add(sg);
                 }
-                result.computeIfAbsent(elems.cardinality(), _ -> Collections.synchronizedList(new ArrayList<>())).add(sg);
             });
         });
         result.values().forEach(l -> l.sort(Comparator.comparing(SubGroup::elems)));
         return result;
     }
 
+    private static boolean isCanonical(FixBS elems, int[][] auths, int order) {
+        for (int[] arr : auths) {
+            FixBS oElems = new FixBS(order);
+            for (int el = elems.nextSetBit(0); el >= 0; el = elems.nextSetBit(el + 1)) {
+                oElems.set(arr[el]);
+            }
+            if (oElems.compareTo(elems) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     default SubGroup closure(FixBS from) {
-        FixBS result = from.copy();
-        int[] arr = from.toArray();
-        boolean added;
-        do {
-            added = false;
-            for (int a : result.toArray()) {
-                for (int b : arr) {
-                    int ab = op(a, b);
-                    if (!result.get(ab)) {
-                        added = true;
-                        result.set(ab);
-                    }
-                    int ba = op(b, a);
-                    if (!result.get(ba)) {
-                        added = true;
-                        result.set(ba);
-                    }
+        int order = order();
+        FixBS result = FixBS.of(order, 0);
+        int[] gens = from.toArray();
+        int[] queue = new int[order];
+        int head = 0;
+        int tail = 0;
+        queue[tail++] = 0;
+        while (head < tail) {
+            int a = queue[head++];
+            for (int b : gens) {
+                int ab = op(a, b);
+                if (!result.get(ab)) {
+                    result.set(ab);
+                    queue[tail++] = ab;
                 }
             }
-        } while (added);
+        }
         return new SubGroup(this, result);
     }
 
+    // A finite group is simple iff every non-trivial conjugacy class generates the whole group
+    // (the closure of a conjugacy class is normal, and any proper non-trivial normal subgroup
+    // contains at least one non-trivial conjugacy class).
     default boolean isSimple() {
-        List<SubGroup> subGroups = subGroups();
-        return subGroups.stream().allMatch(sg -> sg.order() == 1 || sg.order() == order() || !sg.isNormal());
+        int order = order();
+        for (FixBS cc : conjugationClasses()) {
+            if (cc.get(0)) {
+                continue;
+            }
+            if (closure(cc).order() < order) {
+                return false;
+            }
+        }
+        return true;
     }
 
     default List<SubGroup[]> gSpaceConfigs(int... orbits) {
-        List<SubGroup[]> result = new ArrayList<>();
+        int order = order();
+        int[] sizes = new int[orbits.length];
+        for (int i = 0; i < orbits.length; i++) {
+            if (orbits[i] <= 0 || order % orbits[i] != 0) {
+                return List.of();
+            }
+            sizes[i] = order / orbits[i];
+        }
         Map<Integer, List<SubGroup>> grouped = subGroups().stream().collect(Collectors.groupingBy(Group::order));
+        for (int size : sizes) {
+            if (!grouped.containsKey(size)) {
+                return List.of();
+            }
+        }
         grouped.values().forEach(sgs -> sgs.sort(Comparator.comparing(SubGroup::elems)));
-        int[] sizes = Arrays.stream(orbits).map(i -> order() / i).toArray();
-        List<int[]> auths = Arrays.asList(auth());
-        gSpaceConfigs(grouped, sizes, auths, new SubGroup[sizes.length], 0, result::add);
+        List<SubGroup[]> result = new ArrayList<>();
+        gSpaceConfigs(grouped, sizes, Arrays.asList(auth()), new SubGroup[sizes.length], 0, 0, result::add);
         return result;
     }
 
-    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, int[] sizes, List<int[]> auths, SubGroup[] subs, int idx, Consumer<SubGroup[]> cons) {
+    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, int[] sizes, List<int[]> blockAuths,
+                               SubGroup[] subs, int idx, int blockStart, Consumer<SubGroup[]> cons) {
         if (idx == subs.length) {
             cons.accept(subs.clone());
             return;
         }
         List<SubGroup> ofSize = grouped.get(sizes[idx]);
-        boolean prevSame = idx > 0 && sizes[idx - 1] == sizes[idx];
-        if (ofSize.size() == 1) {
-            subs[idx] = ofSize.getFirst();
-            gSpaceConfigs(grouped, sizes, auths, subs, idx + 1, cons);
-        } else {
-            ex: for (SubGroup sub : ofSize) {
-                if (prevSame && sub.elems().compareTo(subs[idx - 1].elems()) < 0) {
-                    continue;
-                }
-                List<int[]> fixingAuths = new ArrayList<>();
-                for (int[] aut : auths) {
-                    FixBS next = new FixBS(order());
-                    for (int el : sub.arr()) {
-                        next.set(aut[el]);
+        boolean prevSame = idx > blockStart;
+        boolean nextSame = idx + 1 < sizes.length && sizes[idx + 1] == sizes[idx];
+        int order = order();
+        ex: for (SubGroup sub : ofSize) {
+            if (prevSame && sub.elems().compareTo(subs[idx - 1].elems()) < 0) {
+                continue;
+            }
+            subs[idx] = sub;
+            if (nextSame) {
+                gSpaceConfigs(grouped, sizes, blockAuths, subs, idx + 1, blockStart, cons);
+            } else {
+                int blockLen = idx - blockStart + 1;
+                List<int[]> nextAuths = new ArrayList<>();
+                FixBS[] img = new FixBS[blockLen];
+                for (int[] aut : blockAuths) {
+                    for (int k = 0; k < blockLen; k++) {
+                        FixBS mapped = new FixBS(order);
+                        for (int el : subs[blockStart + k].arr()) {
+                            mapped.set(aut[el]);
+                        }
+                        img[k] = mapped;
                     }
-                    int comp = next.compareTo(sub.elems());
+                    if (blockLen > 1) {
+                        Arrays.sort(img);
+                    }
+                    int comp = 0;
+                    for (int k = 0; k < blockLen; k++) {
+                        comp = img[k].compareTo(subs[blockStart + k].elems());
+                        if (comp != 0) {
+                            break;
+                        }
+                    }
                     if (comp < 0) {
                         continue ex;
                     }
                     if (comp == 0) {
-                        fixingAuths.add(aut);
+                        nextAuths.add(aut);
                     }
                 }
-                subs[idx] = sub;
-                gSpaceConfigs(grouped, sizes, fixingAuths, subs, idx + 1, cons);
+                gSpaceConfigs(grouped, sizes, nextAuths, subs, idx + 1, idx + 1, cons);
             }
         }
     }

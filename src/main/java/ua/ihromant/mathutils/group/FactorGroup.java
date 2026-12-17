@@ -3,10 +3,8 @@ package ua.ihromant.mathutils.group;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public class FactorGroup implements Group {
     private final Group g;
@@ -21,15 +19,7 @@ public class FactorGroup implements Group {
         if (!sg.isNormal()) {
             throw new IllegalArgumentException("Not normal");
         }
-        Set<FixBS> set = new HashSet<>();
-        for (int i = 0; i < g.order(); i++) {
-            FixBS fbs = new FixBS(g.order());
-            for (int el = elems.nextSetBit(0); el >= 0; el = elems.nextSetBit(el + 1)) {
-                fbs.set(g.op(el, i));
-            }
-            set.add(fbs);
-        }
-        this.cosets = set.toArray(FixBS[]::new);
+        this.cosets = sg.rightCosets();
         Arrays.sort(cosets);
         int[] idxes = new int[g.order()];
         for (int i = 0; i < cosets.length; i++) {
@@ -40,11 +30,22 @@ public class FactorGroup implements Group {
         }
         int[][] table = new int[cosets.length][cosets.length];
         for (int i = 0; i < cosets.length; i++) {
+            int repI = cosets[i].nextSetBit(0);
             for (int j = 0; j < cosets.length; j++) {
-                table[i][j] = idxes[g.op(cosets[i].nextSetBit(0), cosets[j].nextSetBit(0))];
+                table[i][j] = idxes[g.op(repI, cosets[j].nextSetBit(0))];
             }
         }
         this.table = new TableGroup(table);
+    }
+
+    @Override
+    public Map<Integer, List<SubGroup>> subsByConjugation() {
+        return table.subsByConjugation();
+    }
+
+    @Override
+    public boolean isCommutative() {
+        return table.isCommutative();
     }
 
     @Override

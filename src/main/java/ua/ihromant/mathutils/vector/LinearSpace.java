@@ -33,7 +33,12 @@ public interface LinearSpace {
     int crd(int v, int crd);
 
     default int[] toCrd(int a) {
-        return IntStream.range(0, n()).map(i -> crd(a, i)).toArray();
+        int dim = n();
+        int[] res = new int[dim];
+        for (int i = 0; i < dim; i++) {
+            res[i] = crd(a, i);
+        }
+        return res;
     }
 
     default int fromCrd(int[] crd) {
@@ -96,15 +101,15 @@ public interface LinearSpace {
     }
 
     default List<FixBS> cosets(FixBS subSpace) {
+        int card = cardinality();
         List<FixBS> result = new ArrayList<>();
-        ex: for (int i = 0; i < cardinality(); i++) {
-            FixBS sh = new FixBS(cardinality());
+        FixBS visited = new FixBS(card);
+        for (int i = 0; i < card; i = visited.nextClearBit(i + 1)) {
+            FixBS sh = new FixBS(card);
             for (int el = subSpace.nextSetBit(0); el >= 0; el = subSpace.nextSetBit(el + 1)) {
                 int res = add(el, i);
-                if (res < i) {
-                    continue ex;
-                }
                 sh.set(res);
+                visited.set(res);
             }
             result.add(sh);
         }

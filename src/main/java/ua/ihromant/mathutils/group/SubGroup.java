@@ -2,9 +2,6 @@ package ua.ihromant.mathutils.group;
 
 import ua.ihromant.mathutils.util.FixBS;
 
-import java.util.ArrayList;
-import java.util.List;
-
 public class SubGroup implements Group {
     private final Group group;
     private final FixBS elems;
@@ -61,9 +58,11 @@ public class SubGroup implements Group {
     }
 
     public boolean isNormal() {
-        for (int n : arr) {
-            for (int g = 0; g < group.order(); g++) {
-                if (!elems.get(group.op(g, group.op(n, group.inv(g))))) {
+        int ord = group.order();
+        for (int g = elems.nextClearBit(0); g < ord; g = elems.nextClearBit(g + 1)) {
+            int invG = group.inv(g);
+            for (int i = 1; i < arr.length; i++) {
+                if (!elems.get(group.op(group.op(g, arr[i]), invG))) {
                     return false;
                 }
             }
@@ -72,36 +71,31 @@ public class SubGroup implements Group {
     }
 
     public SubGroup normalizer() {
-        FixBS nEls = new FixBS(group.order());
-        for (int i = 0; i < group.order(); i++) {
-            FixBS conj = new FixBS(group.order());
-            for (int el : arr) {
-                conj.set(group.conjugate(el, i));
+        int ord = group.order();
+        FixBS nEls = elems.copy();
+        ex: for (int g = elems.nextClearBit(0); g < ord; g = elems.nextClearBit(g + 1)) {
+            int invG = group.inv(g);
+            for (int i = 1; i < arr.length; i++) {
+                if (!elems.get(group.op(group.op(g, arr[i]), invG))) {
+                    continue ex;
+                }
             }
-            if (conj.equals(elems)) {
-                nEls.set(i);
-            }
+            nEls.set(g);
         }
         return new SubGroup(group, nEls);
-    }
-
-    @Override
-    public String toString() {
-        return "SubGroup[" + group.name() + ", " + elems + ']';
     }
 
     public FixBS[] leftCosets() {
         int ord = group.order();
         FixBS[] result = new FixBS[ord / arr.length];
+        FixBS visited = new FixBS(ord);
         int cnt = 0;
-        ex: for (int g = 0; g < ord; g++) {
+        for (int g = 0; g < ord; g = visited.nextClearBit(g + 1)) {
             FixBS cos = new FixBS(ord);
             for (int h : arr) {
                 int mul = group.op(g, h);
-                if (mul < g) {
-                    continue ex;
-                }
                 cos.set(mul);
+                visited.set(mul);
             }
             result[cnt++] = cos;
         }
@@ -111,18 +105,22 @@ public class SubGroup implements Group {
     public FixBS[] rightCosets() {
         int ord = group.order();
         FixBS[] result = new FixBS[ord / arr.length];
+        FixBS visited = new FixBS(ord);
         int cnt = 0;
-        ex: for (int g = 0; g < ord; g++) {
+        for (int g = 0; g < ord; g = visited.nextClearBit(g + 1)) {
             FixBS cos = new FixBS(ord);
             for (int h : arr) {
                 int mul = group.op(h, g);
-                if (mul < g) {
-                    continue ex;
-                }
                 cos.set(mul);
+                visited.set(mul);
             }
             result[cnt++] = cos;
         }
         return result;
+    }
+
+    @Override
+    public String toString() {
+        return "SubGroup[" + group.name() + ", " + elems + ']';
     }
 }

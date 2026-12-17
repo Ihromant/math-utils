@@ -19,6 +19,9 @@ public class GaloisField {
     private final int[] mulInverses;
 
     public GaloisField(int base) {
+        if (base <= 1) {
+            throw new IllegalArgumentException("Cardinality must be a prime power > 1: " + base);
+        }
         this.cardinality = base;
         int[] factors = Combinatorics.factorize(base);
         if (!Arrays.stream(factors).allMatch(f -> f == factors[0])) {
@@ -26,21 +29,26 @@ public class GaloisField {
         }
         this.base = factors[0];
         this.power = factors.length;
-        this.irreducible = power == 1 ? new int[]{1, 0} : IntStream.range(cardinality, base * cardinality)
-                .mapToObj(this::toPolynomial).filter(this::irreducible).findAny().orElseThrow();
-        this.additionTable = new int[base][base];
-        this.multiplicationTable = new int[base][base];
-        this.mulInverses = new int[base];
-        this.addInverses = new int[base];
-        for (int i = 0; i < base; i++) {
-            for (int j = i; j < base; j++) {
+        this.irreducible = power == 1 ? new int[]{1, 0} : IntStream.range(cardinality, 2 * cardinality)
+                .mapToObj(this::toPolynomial).filter(this::irreducible).findFirst().orElseThrow();
+        this.additionTable = new int[cardinality][cardinality];
+        this.multiplicationTable = new int[cardinality][cardinality];
+        this.mulInverses = new int[cardinality];
+        this.addInverses = new int[cardinality];
+        int[][] polys = null;
+        if (power > 1) {
+            polys = new int[cardinality][];
+            for (int i = 0; i < cardinality; i++) {
+                polys[i] = toPolynomial(i);
+            }
+        }
+        for (int i = 0; i < cardinality; i++) {
+            for (int j = i; j < cardinality; j++) {
                 int sum;
                 int product;
                 if (power > 1) {
-                    int[] poly0 = toPolynomial(i);
-                    int[] poly1 = toPolynomial(j);
-                    sum = fromPolynomial(addPoly(poly0, poly1));
-                    product = fromPolynomial(modPoly(mulPoly(poly0, poly1), irreducible));
+                    sum = fromPolynomial(addPoly(polys[i], polys[j]));
+                    product = fromPolynomial(modPoly(mulPoly(polys[i], polys[j]), irreducible));
                 } else {
                     sum = baseAdd(i, j);
                     product = baseMul(i, j);
@@ -49,13 +57,39 @@ public class GaloisField {
                 additionTable[j][i] = sum;
                 multiplicationTable[i][j] = product;
                 multiplicationTable[j][i] = product;
-            }
-            int ii = i;
-            addInverses[i] = IntStream.range(0, cardinality).filter(j -> additionTable[ii][j] == 0).findAny().orElseThrow();
-            if (i != 0) {
-                mulInverses[i] = IntStream.range(0, cardinality).filter(j -> multiplicationTable[ii][j] == 1).findAny().orElseThrow();
+                if (sum == 0) {
+                    addInverses[i] = j;
+                    addInverses[j] = i;
+                }
+                if (product == 1) {
+                    mulInverses[i] = j;
+                    mulInverses[j] = i;
+                }
             }
         }
+    }
+
+    private boolean irreducible(int[] poly) {
+        for (int i = 0; i < base; i++) {
+            if (evalPoly(poly, i) == 0) {
+                return false;
+            }
+        }
+        int maxDeg = power / 2;
+        if (maxDeg < 2) {
+            return true;
+        }
+        int maxDiv = 1;
+        for (int i = 0; i <= maxDeg; i++) {
+            maxDiv *= base;
+        }
+        for (int i = base * base; i < maxDiv; i++) {
+            int[] mod = modPoly(poly, toPolynomial(i));
+            if (mod.length == 1 && mod[0] == 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private int[] trim(int[] poly) {
@@ -89,14 +123,6 @@ public class GaloisField {
             result = trim(addPoly(result, toSubtract));
         }
         return result;
-    }
-
-    private boolean irreducible(int[] poly) {
-        return IntStream.range(0, base).noneMatch(i -> evalPoly(poly, i) == 0) && IntStream.range(base, cardinality).noneMatch(i -> {
-            int[] divisor = toPolynomial(i);
-            int[] mod = modPoly(poly, divisor);
-            return mod.length == 1 && mod[0] == 0;
-        });
     }
 
     private int[] toPolynomial(int i) {
@@ -169,16 +195,8 @@ public class GaloisField {
         return additionTable[a][neg(b)];
     }
 
-    public int add(int... vals) {
-        return Arrays.stream(vals).reduce(0, this::add);
-    }
-
     public int mul(int a, int b) {
         return multiplicationTable[a][b];
-    }
-
-    public int mul(int... vals) {
-        return Arrays.stream(vals).reduce(1, this::mul);
     }
 
     public int mulOrder(int a) {
@@ -203,14 +221,6 @@ public class GaloisField {
 
     public IntStream elements() {
         return IntStream.range(0, cardinality);
-    }
-
-    public int power(int a, int b) {
-        int result = 1;
-        for (int i = 0; i < b; i++) {
-            result = mul(result, a);
-        }
-        return result;
     }
 
     public int exponent(int base, int power) {
@@ -257,10 +267,6 @@ public class GaloisField {
 
     public IntStream solve(int[] polynomial) {
         return IntStream.range(0, cardinality).filter(i -> evalPolynomial(polynomial, i) == 0);
-    }
-
-    public IntStream oneRoots(int degree) {
-        return IntStream.range(2, cardinality).filter(i -> power(i, degree) == 1 && IntStream.range(1, degree).noneMatch(dg -> power(i, dg) == 1));
     }
 
     private int fromEuclideanCrd(int x, int y) {
@@ -430,17 +436,45 @@ public class GaloisField {
         return lines;
     }
 
+    public int add(int... vals) {
+        int res = 0;
+        for (int v : vals) {
+            res = additionTable[res][v];
+        }
+        return res;
+    }
+
+    public int mul(int... vals) {
+        int res = 1;
+        for (int v : vals) {
+            res = multiplicationTable[res][v];
+        }
+        return res;
+    }
+
+    public int power(int a, int b) {
+        return exponent(a, b);
+    }
+
+    public IntStream oneRoots(int degree) {
+        return IntStream.range(2, cardinality).filter(i -> mulOrder(i) == degree);
+    }
+
     public int determinant(int[][] matrix) {
         int n = matrix.length;
+        int[][] a = new int[n][];
+        for (int i = 0; i < n; i++) {
+            a[i] = matrix[i].clone();
+        }
         int det = 1;
         boolean sign = true;
 
         for (int i = 0; i < n; i++) {
-            if (matrix[i][i] == 0) {
+            if (a[i][i] == 0) {
                 boolean swapped = false;
                 for (int j = i + 1; j < n; j++) {
-                    if (matrix[j][i] != 0) {
-                        swapRows(matrix, i, j);
+                    if (a[j][i] != 0) {
+                        swapRows(a, i, j);
                         sign = !sign;
                         swapped = true;
                         break;
@@ -451,21 +485,69 @@ public class GaloisField {
                 }
             }
 
+            int invPivot = inverse(a[i][i]);
             for (int j = i + 1; j < n; j++) {
-                if (matrix[j][i] != 0) {
-                    int scale = mul(matrix[j][i], inverse(matrix[i][i]));
+                if (a[j][i] != 0) {
+                    int scale = mul(a[j][i], invPivot);
                     for (int k = i; k < n; k++) {
-                        matrix[j][k] = add(matrix[j][k], neg(mul(scale, matrix[i][k])));
+                        a[j][k] = add(a[j][k], neg(mul(scale, a[i][k])));
                     }
                 }
             }
         }
 
         for (int i = 0; i < n; i++) {
-            det = mul(det, matrix[i][i]);
+            det = mul(det, a[i][i]);
         }
 
         return sign ? det : neg(det);
+    }
+
+    public int[][] inverseMatrix(int[][] matrix) {
+        int n = matrix.length;
+        int[][] augmented = new int[n][2 * n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(matrix[i], 0, augmented[i], 0, n);
+            augmented[i][n + i] = 1;
+        }
+
+        for (int i = 0; i < n; i++) {
+            if (augmented[i][i] == 0) {
+                boolean swapped = false;
+                for (int k = i + 1; k < n; k++) {
+                    if (augmented[k][i] != 0) {
+                        swapRows(augmented, i, k);
+                        swapped = true;
+                        break;
+                    }
+                }
+                if (!swapped) {
+                    throw new ArithmeticException("Matrix is not invertible in field of cardinality " + cardinality);
+                }
+            }
+
+            int pivotInverse = inverse(augmented[i][i]);
+            int[] pivotRow = augmented[i];
+            for (int j = i; j < 2 * n; j++) {
+                pivotRow[j] = mul(pivotRow[j], pivotInverse);
+            }
+
+            for (int k = 0; k < n; k++) {
+                if (k != i && augmented[k][i] != 0) {
+                    int[] row = augmented[k];
+                    int factor = row[i];
+                    for (int j = i; j < 2 * n; j++) {
+                        row[j] = sub(row[j], mul(factor, pivotRow[j]));
+                    }
+                }
+            }
+        }
+
+        int[][] inverse = new int[n][n];
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(augmented[i], n, inverse[i], 0, n);
+        }
+        return inverse;
     }
 
     private static void swapRows(int[][] matrix, int i, int j) {

@@ -266,7 +266,7 @@ public class GaloisFieldTest {
         }
         Liner uni = pl.subPlane(unital.stream().toArray());
         assertEquals(45, uni.pointCount());
-        assertEquals(of(9, 13), uni.cardSubPlanes(true));
+        assertEquals(FixBS.of(uni.pointCount() + 1, 9, 13), uni.cardSubPlanes(true));
         System.out.println(uni.hyperbolicIndex());
         int[] point13Array = of(0, 1, 2, 7, 8, 9, 20, 21, 22, 33, 34, 35, 39).stream().toArray();
         int[] point9Array = of(0, 1, 2, 3, 4, 5, 42, 43, 44).stream().toArray();

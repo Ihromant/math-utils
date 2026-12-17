@@ -1,8 +1,7 @@
 package ua.ihromant.mathutils;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -120,12 +119,12 @@ public class Combinatorics {
     public static int compareArr(int[] fst, int[] snd) {
         int len = Math.min(fst.length, snd.length);
         for (int i = 0; i < len; i++) {
-            int cmp = fst[i] - snd[i];
+            int cmp = Integer.compare(fst[i], snd[i]);
             if (cmp != 0) {
                 return cmp;
             }
         }
-        return snd.length - fst.length;
+        return Integer.compare(snd.length, fst.length);
     }
 
     public static <T> int compareArr(T[] fst, T[] snd, Comparator<T> comp) {
@@ -143,8 +142,13 @@ public class Combinatorics {
         if (val < 2) {
             return false;
         }
-        long cap = Math.round(Math.sqrt(val));
-        for (int i = 2; i <= cap; i++) {
+        if (val == 2) {
+            return true;
+        }
+        if ((val & 1) == 0) {
+            return false;
+        }
+        for (int i = 3; (long) i * i <= val; i += 2) {
             if (val % i == 0) {
                 return false;
             }
@@ -153,69 +157,80 @@ public class Combinatorics {
     }
 
     public static int[] factorize(int base) {
-        List<Integer> result = new ArrayList<>();
-        int from = 2;
-        while (base != 1) {
-            int factor = factor(from, base);
-            from = factor;
-            base = base / factor;
-            result.add(factor);
+        if (base <= 1) {
+            return new int[0];
         }
-        return result.stream().mapToInt(Integer::intValue).toArray();
-    }
-
-    private static int factor(int from, int base) {
-        int sqrt = (int) Math.ceil(Math.sqrt(base + 1));
-        for (int i = from; i <= sqrt; i++) {
-            if (base % i == 0) {
-                return i;
+        int[] buf = new int[31];
+        int cnt = 0;
+        while ((base & 1) == 0) {
+            buf[cnt++] = 2;
+            base >>>= 1;
+        }
+        for (int f = 3; (long) f * f <= base; f += 2) {
+            while (base % f == 0) {
+                buf[cnt++] = f;
+                base /= f;
             }
         }
-        return base;
+        if (base > 1) {
+            buf[cnt++] = base;
+        }
+        return Arrays.copyOf(buf, cnt);
     }
 
     public static long[] factorize(long base) {
-        List<Long> result = new ArrayList<>();
-        long from = 2;
-        while (base != 1) {
-            long factor = factor(from, base);
-            from = factor;
-            base = base / factor;
-            result.add(factor);
+        if (base <= 1) {
+            return new long[0];
         }
-        return result.stream().mapToLong(Long::longValue).toArray();
-    }
-
-    private static long factor(long from, long base) {
-        long sqrt = (long) Math.ceil(Math.sqrt(base + 1));
-        for (long i = from; i <= sqrt; i++) {
-            if (base % i == 0) {
-                return i;
+        long[] buf = new long[63];
+        int cnt = 0;
+        while ((base & 1L) == 0) {
+            buf[cnt++] = 2L;
+            base >>>= 1;
+        }
+        for (long f = 3L; f <= base / f; f += 2L) {
+            while (base % f == 0) {
+                buf[cnt++] = f;
+                base /= f;
             }
         }
-        return base;
+        if (base > 1) {
+            buf[cnt++] = base;
+        }
+        return Arrays.copyOf(buf, cnt);
     }
 
     public static int gcd(int a, int b) {
-        if (b == 0) {
-            return a;
+        while (b != 0) {
+            int t = a % b;
+            a = b;
+            b = t;
         }
-        return gcd(b, a % b);
+        return a;
     }
 
     public static int euler(int base) {
-        int[] factors = factorize(base);
-        if (factors.length == 0) {
+        if (base <= 0) {
             return 0;
         }
-        int result = 1;
-        int idx = 0;
-        while (idx < factors.length) {
-            int curr = factors[idx];
-            result = result * (curr - 1);
-            while (++idx < factors.length && factors[idx] == curr) {
-                result = result * curr;
+        int result = base;
+        int n = base;
+        if ((n & 1) == 0) {
+            result -= result / 2;
+            do {
+                n >>>= 1;
+            } while ((n & 1) == 0);
+        }
+        for (int f = 3; (long) f * f <= n; f += 2) {
+            if (n % f == 0) {
+                result -= result / f;
+                do {
+                    n /= f;
+                } while (n % f == 0);
             }
+        }
+        if (n > 1) {
+            result -= result / n;
         }
         return result;
     }

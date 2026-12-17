@@ -1,8 +1,6 @@
 package ua.ihromant.mathutils.group;
 
 import ua.ihromant.mathutils.Combinatorics;
-import ua.ihromant.mathutils.IntList;
-import ua.ihromant.mathutils.QuickFind;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -34,18 +32,6 @@ public interface Loop {
         return counter;
     }
 
-    default int expOrder(int a) {
-        int eul = Combinatorics.euler(order());
-        int res = a;
-        for (int i = 1; i < eul + 1; i++) {
-            res = mul(res, a);
-            if (res == a) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
     String name();
 
     String elementName(int a);
@@ -54,18 +40,6 @@ public interface Loop {
         int result = 0;
         for (int i = 0; i < cff; i++) {
             result = op(a, result);
-        }
-        return result;
-    }
-
-    default int exponent(int base, int power) {
-        int result = 1;
-        while (power > 0) {
-            if (power % 2 == 1) {
-                result = mul(result, base);
-            }
-            base = mul(base, base);
-            power = power / 2;
         }
         return result;
     }
@@ -103,21 +77,33 @@ public interface Loop {
 
     default List<FixBS> conjugationClasses() {
         int order = order();
-        QuickFind qf = new QuickFind(order);
+        FixBS visited = new FixBS(order);
+        List<FixBS> result = new ArrayList<>();
         for (int x = 0; x < order; x++) {
-            for (int g = 0; g < order; g++) {
-                int conj = op(inv(g), op(x, g));
-                if (conj < x) {
-                    qf.union(x, conj);
-                    break;
-                }
+            if (visited.get(x)) {
+                continue;
             }
+            FixBS cls = new FixBS(order);
+            for (int g = 0; g < order; g++) {
+                int conj = conjugate(x, g);
+                cls.set(conj);
+                visited.set(conj);
+            }
+            result.add(cls);
         }
-        return qf.components();
+        return result;
     }
 
     default boolean isCommutative() {
-        return IntStream.range(1, order()).allMatch(i -> IntStream.range(1, order()).allMatch(j -> op(i, j) == op(j, i)));
+        int ord = order();
+        for (int i = 1; i < ord; i++) {
+            for (int j = i + 1; j < ord; j++) {
+                if (op(i, j) != op(j, i)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     default FixBS cycle(int from) {
@@ -131,12 +117,13 @@ public interface Loop {
     }
 
     default int[][] innerAuth() {
+        int order = order();
         Set<int[]> result = new TreeSet<>(Combinatorics::compareArr);
-        for (int conj = 0; conj < order(); conj++) {
-            int[] arr = new int[order()];
+        for (int conj = 0; conj < order; conj++) {
+            int[] arr = new int[order];
             int inv = inv(conj);
-            for (int el = 0; el < order(); el++) {
-                arr[el] = op(op(inv, el), conj);
+            for (int el = 0; el < order; el++) {
+                arr[el] = op(op(conj, el), inv);
             }
             result.add(arr);
         }
@@ -153,9 +140,11 @@ public interface Loop {
 
     private List<int[]> findAuth(int[] gens) {
         int order = order();
+        int[] orders = new int[order];
         TreeMap<Integer, FixBS> byOrders = new TreeMap<>();
         for (int i = 0; i < order; i++) {
             int ord = order(i);
+            orders[i] = ord;
             byOrders.computeIfAbsent(ord, _ -> new FixBS(order)).set(i);
         }
         int[][] bOrd = new int[byOrders.lastKey() + 1][0];
@@ -163,7 +152,7 @@ public interface Loop {
             bOrd[e.getKey()] = e.getValue().toArray();
         }
         List<int[]> result = Collections.synchronizedList(new ArrayList<>());
-        int ord = order(gens[0]);
+        int ord = orders[gens[0]];
         Arrays.stream(bOrd[ord]).parallel().forEach(v -> {
             PartMap pm = new PartMap(FixBS.of(order, 0), FixBS.of(order, 0), new int[order]);
             for (int i = 1; i < ord; i++) {
@@ -171,64 +160,91 @@ public interface Loop {
                 int val = mul(v, i);
                 pm.set(key, val);
             }
-            findAuth(gens, pm, 1, bOrd, result::add);
+            findAuth(gens, pm, 1, bOrd, orders, result::add);
         });
         return result;
     }
 
-    default int[] gens() {
-        AtomicReference<int[]> ar = new AtomicReference<>();
-        ar.set(IntStream.range(0, order()).toArray());
-        IntStream.range(1, order()).parallel().forEach(gen -> {
-            IntList list = new IntList(order());
-            list.add(gen);
-            FixBS cycle = cycle(gen);
-            if (cycle.nextSetBit(1) < gen) {
-                return;
-            }
-            gens(new int[]{gen}, cycle(gen), ar);
-        });
-        return ar.get();
-    }
-
-    private void findAuth(int[] gens, PartMap currMap, int idx, int[][] byOrders, Consumer<int[]> cons) {
+    private void findAuth(int[] gens, PartMap currMap, int idx, int[][] byOrders, int[] orders, Consumer<int[]> cons) {
         if (gens.length == idx) {
             cons.accept(currMap.map());
             return;
         }
+        int order = order();
         int gen = gens[idx];
-        int ord = order(gen);
+        int ord = orders[gen];
+        int[] queue = new int[order];
         ex: for (int suitVal : byOrders[ord]) {
             if (currMap.vals.get(suitVal)) {
                 continue;
             }
+            for (int i = 0; i < idx; i++) {
+                int g = gens[i];
+                int mapG = currMap.map[g];
+                int gGen = op(g, gen);
+                int mapGGen = op(mapG, suitVal);
+                if (orders[gGen] != orders[mapGGen]) {
+                    continue ex;
+                }
+                if (currMap.keys.get(gGen) ? currMap.map[gGen] != mapGGen : currMap.vals.get(mapGGen)) {
+                    continue ex;
+                }
+                int genG = op(gen, g);
+                int mapGenG = op(suitVal, mapG);
+                if (orders[genG] != orders[mapGenG]) {
+                    continue ex;
+                }
+                if (currMap.keys.get(genG) ? currMap.map[genG] != mapGenG : currMap.vals.get(mapGenG)) {
+                    continue ex;
+                }
+            }
             PartMap nextMap = currMap.copy();
             nextMap.set(gen, suitVal);
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextMap.keys.toArray()) {
-                    for (int i = 0; i <= idx; i++) {
-                        int b = gens[i];
-                        int ab = op(a, b);
-                        int mapAB = op(nextMap.map[a], nextMap.map[b]);
-                        Boolean res = nextMap.set(ab, mapAB);
-                        if (res == null) {
-                            continue ex;
-                        }
-                        added = added || res;
-                        int ba = op(b, a);
-                        int mapBA = op(nextMap.map[b], nextMap.map[a]);
-                        res = nextMap.set(ba, mapBA);
-                        if (res == null) {
-                            continue ex;
-                        }
-                        added = added || res;
+            int head = 0;
+            int tail = 0;
+            for (int k = nextMap.keys.nextSetBit(0); k >= 0; k = nextMap.keys.nextSetBit(k + 1)) {
+                queue[tail++] = k;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                int mapA = nextMap.map[a];
+                int start = currMap.keys.get(a) ? idx : 0;
+                for (int i = start; i <= idx; i++) {
+                    int b = gens[i];
+                    int mapB = nextMap.map[b];
+                    int ab = op(a, b);
+                    int res = nextMap.set(ab, op(mapA, mapB));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ab;
+                    }
+                    int ba = op(b, a);
+                    res = nextMap.set(ba, op(mapB, mapA));
+                    if (res < 0) {
+                        continue ex;
+                    }
+                    if (res > 0) {
+                        queue[tail++] = ba;
                     }
                 }
-            } while (added);
-            findAuth(gens, nextMap, idx + 1, byOrders, cons);
+            }
+            findAuth(gens, nextMap, idx + 1, byOrders, orders, cons);
         }
+    }
+
+    default int[] gens() {
+        int ord = order();
+        AtomicReference<int[]> ar = new AtomicReference<>(IntStream.range(0, ord).toArray());
+        IntStream.range(1, ord).parallel().forEach(gen -> {
+            FixBS cycle = cycle(gen);
+            if (cycle.nextSetBit(1) < gen && !cycle.isFull(ord)) {
+                return;
+            }
+            gens(new int[]{gen}, cycle, ar);
+        });
+        return ar.get();
     }
 
     private void gens(int[] gens, FixBS currGroup, AtomicReference<int[]> currGens) {
@@ -236,39 +252,42 @@ public interface Loop {
         int sz = gens.length;
         if (currGroup.isFull(ord)) {
             currGens.updateAndGet(old -> old.length > sz ? gens : old);
+            return;
         }
-        ex: for (int gen = currGroup.nextClearBit(gens[sz - 1]); gen >= 0 && gen < ord; gen = currGroup.nextClearBit(gen + 1)) {
-            int len = currGens.get().length;
-            if (sz + 1 >= len) {
+        int[] queue = new int[ord];
+        ex: for (int gen = currGroup.nextClearBit(gens[sz - 1] + 1); gen >= 0 && gen < ord; gen = currGroup.nextClearBit(gen + 1)) {
+            if (sz + 1 >= currGens.get().length) {
                 return;
             }
             int[] nextGens = Arrays.copyOf(gens, sz + 1);
             nextGens[sz] = gen;
             FixBS nextGroup = currGroup.copy();
-            boolean added;
-            do {
-                added = false;
-                for (int a : nextGroup.toArray()) {
-                    for (int b : nextGens) {
-                        int ab = op(a, b);
-                        if (!currGroup.get(ab) && ab < gen) {
+            int head = 0;
+            int tail = 0;
+            for (int el = currGroup.nextSetBit(0); el >= 0; el = currGroup.nextSetBit(el + 1)) {
+                queue[tail++] = el;
+            }
+            while (head < tail) {
+                int a = queue[head++];
+                for (int b : nextGens) {
+                    int ab = op(a, b);
+                    if (!nextGroup.get(ab)) {
+                        if (ab < gen) {
                             continue ex;
                         }
-                        if (!nextGroup.get(ab)) {
-                            added = true;
-                            nextGroup.set(ab);
-                        }
-                        int ba = op(b, a);
-                        if (!currGroup.get(ba) && ba < gen) {
+                        nextGroup.set(ab);
+                        queue[tail++] = ab;
+                    }
+                    int ba = op(b, a);
+                    if (!nextGroup.get(ba)) {
+                        if (ba < gen) {
                             continue ex;
                         }
-                        if (!nextGroup.get(ba)) {
-                            added = true;
-                            nextGroup.set(ba);
-                        }
+                        nextGroup.set(ba);
+                        queue[tail++] = ba;
                     }
                 }
-            } while (added);
+            }
             gens(nextGens, nextGroup, currGens);
         }
     }
@@ -278,17 +297,18 @@ public interface Loop {
             return new PartMap(keys.copy(), vals.copy(), map.clone());
         }
 
-        public Boolean set(int key, int val) {
+        // Returns -1 on conflict, 0 if already mapped consistently, 1 if newly added.
+        public int set(int key, int val) {
             if (keys.get(key)) {
-                return map[key] == val ? Boolean.FALSE : null;
+                return map[key] == val ? 0 : -1;
             } else {
                 if (vals.get(val)) {
-                    return null;
+                    return -1;
                 }
                 keys.set(key);
                 vals.set(val);
                 map[key] = val;
-                return Boolean.TRUE;
+                return 1;
             }
         }
     }

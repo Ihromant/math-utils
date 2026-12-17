@@ -3,6 +3,8 @@ package ua.ihromant.mathutils.group;
 import ua.ihromant.mathutils.NearField;
 
 public class QuaternionGroup implements Group {
+    private static final NearField[] VALUES = NearField.values();
+
     @Override
     public int op(int a, int b) {
         return NearField.MULTIPLICATION_TABLE[a + 1][b + 1].ordinal() - 1;
@@ -15,7 +17,12 @@ public class QuaternionGroup implements Group {
 
     @Override
     public int order() {
-        return NearField.values().length - 1;
+        return VALUES.length - 1;
+    }
+
+    @Override
+    public boolean isCommutative() {
+        return false;
     }
 
     @Override
@@ -25,6 +32,6 @@ public class QuaternionGroup implements Group {
 
     @Override
     public String elementName(int a) {
-        return NearField.values()[a + 1].name();
+        return VALUES[a + 1].name();
     }
 }

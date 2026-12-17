@@ -1,5 +1,7 @@
 package ua.ihromant.mathutils.vector;
 
+import ua.ihromant.mathutils.GaloisField;
+
 import java.util.Arrays;
 import java.util.stream.IntStream;
 
@@ -124,6 +126,7 @@ public class TableMatrixHelper implements ModuloMatrixHelper {
     }
 
     private int[] generateMapGl() {
+        GaloisField fd = new GaloisField(p);
         int[] result = new int[matCount];
         for (int i  = 0; i < matCount; i++) {
             if (result[i] > 0) {
@@ -131,7 +134,7 @@ public class TableMatrixHelper implements ModuloMatrixHelper {
             }
             try {
                 int[][] matrix = toMatrix(i);
-                int[][] rev = MatrixInverseFiniteField.inverseMatrix(matrix, p);
+                int[][] rev = fd.inverseMatrix(matrix);
                 int inv = fromMatrix(rev);
                 result[i] = inv;
                 result[inv] = i;
