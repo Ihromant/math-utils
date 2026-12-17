@@ -262,6 +262,10 @@ public class BibdFinder6BenchmarkTest {
                 state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
                 calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
             } else {
+                int limit = first ? v - el + currBlock[1] : v - currBlock[2] + currBlock[1];
+                if (!blackList.hasClearOutsideOrShifted(filter, el, el + 1, limit, k - idx - 1)) {
+                    continue;
+                }
                 state.acceptElem(depth, blockIdx, el, idx);
                 calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
             }
