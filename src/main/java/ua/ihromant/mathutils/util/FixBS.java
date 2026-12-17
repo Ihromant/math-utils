@@ -604,7 +604,7 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
     }
 
     // Returns true iff there are at least minCount indices i in [from, to)
-    // such that !this.get(i) && !other.get(i - shift)
+    // such that !this.get(i) && !other.get(i - shift). Requires from >= shift.
     public boolean hasClearOutsideOrShifted(FixBS other, int shift, int from, int to, int minCount) {
         if (from >= to) {
             return minCount <= 0;
@@ -613,28 +613,41 @@ public record FixBS(long[] words) implements Comparable<FixBS> {
         int endW = wordIndex(to - 1);
         int di = shift >>> ADDRESS_BITS_PER_WORD;
         int offset = shift & 63;
-        int rShift = BITS_PER_WORD - offset;
         int rem = minCount;
 
-        for (int w = startW; w <= endW; w++) {
-            long shifted = 0L;
-            int src = w - di;
-            if (src >= 0 && src < other.words.length) {
-                shifted = other.words[src] << offset;
+        if (offset == 0) {
+            for (int w = startW; w <= endW; w++) {
+                long clear = ~(this.words[w] | other.words[w - di]);
+                if (w == startW) {
+                    clear &= WORD_MASK << from;
+                }
+                if (w == endW) {
+                    clear &= WORD_MASK >>> -to;
+                }
+                rem -= Long.bitCount(clear);
+                if (rem <= 0) {
+                    return true;
+                }
             }
-            if (offset != 0 && src - 1 >= 0 && src - 1 < other.words.length) {
-                shifted |= other.words[src - 1] >>> rShift;
-            }
-            long clear = ~(this.words[w] | shifted);
-            if (w == startW) {
-                clear &= WORD_MASK << from;
-            }
-            if (w == endW) {
-                clear &= WORD_MASK >>> -to;
-            }
-            rem -= Long.bitCount(clear);
-            if (rem <= 0) {
-                return true;
+        } else {
+            int rShift = BITS_PER_WORD - offset;
+            for (int w = startW; w <= endW; w++) {
+                int src = w - di;
+                long shifted = other.words[src] << offset;
+                if (src > 0) {
+                    shifted |= other.words[src - 1] >>> rShift;
+                }
+                long clear = ~(this.words[w] | shifted);
+                if (w == startW) {
+                    clear &= WORD_MASK << from;
+                }
+                if (w == endW) {
+                    clear &= WORD_MASK >>> -to;
+                }
+                rem -= Long.bitCount(clear);
+                if (rem <= 0) {
+                    return true;
+                }
             }
         }
         return false;
