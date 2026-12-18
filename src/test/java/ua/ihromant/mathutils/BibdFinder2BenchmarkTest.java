@@ -50,6 +50,16 @@ public class BibdFinder2BenchmarkTest {
         runBenchmark(new BenchCase(new CyclicProduct(11, 11), 6, 20));
     }
 
+    @Test
+    public void bench169() {
+        runBenchmark(new BenchCase(new CyclicProduct(13, 13), 7, 7));
+    }
+
+    @Test
+    public void bench175() {
+        runBenchmark(new BenchCase(new CyclicProduct(5, 5, 7), 7, 3));
+    }
+
     private record GroupTables(int v, int[][] op, int[] inv, int[][] sqRoots) {
         private static GroupTables of(Group table) {
             int v = table.order();
