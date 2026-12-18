@@ -266,11 +266,37 @@ public class BibdFinder2BenchmarkTest {
         }
     }
 
+    private static boolean hasEnoughSurvivors(FixBS whiteList, FixBS filter, int[] opInvEl, int from, int needed) {
+        int count = 0;
+        for (int x = whiteList.nextSetBit(from); x >= 0; x = whiteList.nextSetBit(x + 1)) {
+            if (!filter.get(opInvEl[x]) && ++count == needed) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void calcCycles(State state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
+        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[blockIdx];
-        boolean last = idx == state.k - 1;
-        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+        int rem = state.k - idx - 1;
+        boolean last = rem == 0;
+        int start = currBlock[idx - 1] + 1;
+        int maxEl = state.gt.v;
+        if (!last) {
+            int top = state.gt.v - 1;
+            for (int r = 0; r < rem && top >= start; r++) {
+                top = whiteList.previousSetBit(top) - 1;
+            }
+            if (top < start) {
+                return;
+            }
+            maxEl = top + 1;
+        }
+        int[][] op = state.gt.op;
+        int[] inv = state.gt.inv;
+        for (int el = whiteList.nextSetBit(start); el >= 0 && el < maxEl; el = whiteList.nextSetBit(el + 1)) {
             if (last) {
                 currBlock[idx] = el;
                 if (blockIdx + 1 == state.design.length) {
@@ -287,6 +313,9 @@ public class BibdFinder2BenchmarkTest {
                     calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
                 }
             } else {
+                if (!hasEnoughSurvivors(whiteList, filter, op[inv[el]], el + 1, rem)) {
+                    continue;
+                }
                 if (state.acceptElem(depth, blockIdx, el, idx)) {
                     calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
                 }
