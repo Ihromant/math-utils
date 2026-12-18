@@ -163,14 +163,12 @@ public class BibdFinder6BenchmarkTest {
 
     private static List<int[]> findFirstBlocks(int v, int k, FixBS filter, int[] mul) {
         List<int[]> res = new ArrayList<>();
+        int[] buf = new int[k];
         State base = State.forDesign(v, filter, new int[1][k], k, 0);
         calcFirstCycles(base, 1, 2, (design, idx) -> {
             int[] block = design[0];
-            for (int m : mul) {
-                int[] min = minimalTuple(block, m, v, idx);
-                if (Combinatorics.compareArr(min, block) < 0) {
-                    return true;
-                }
+            if (!isMinimalPrefix(block, idx, mul, v, buf)) {
+                return true;
             }
             if (idx != k) {
                 return false;
@@ -179,6 +177,41 @@ public class BibdFinder6BenchmarkTest {
             return true;
         });
         return res;
+    }
+
+    private static boolean isMinimalPrefix(int[] block, int len, int[] mul, int v, int[] mapped) {
+        for (int m : mul) {
+            for (int i = 0; i < len; i++) {
+                int val = (block[i] * m) % v;
+                int j = i;
+                while (j > 0 && mapped[j - 1] > val) {
+                    mapped[j] = mapped[j - 1];
+                    j--;
+                }
+                mapped[j] = val;
+            }
+            for (int s = 0; s < len; s++) {
+                int baseVal = mapped[s];
+                for (int t = 1; t < len; t++) {
+                    int p = s + t;
+                    if (p >= len) {
+                        p -= len;
+                    }
+                    int d = mapped[p] - baseVal;
+                    if (d < 0) {
+                        d += v;
+                    }
+                    int b = block[t];
+                    if (d != b) {
+                        if (d < b) {
+                            return false;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private static void addRefined(int[][] bDes, int v, int k, int[] multipliers, Set<List<FixBS>> unique) {
