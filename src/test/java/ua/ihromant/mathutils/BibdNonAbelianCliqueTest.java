@@ -42,6 +42,7 @@ public class BibdNonAbelianCliqueTest {
     private record FirstBlockTask(InitialClique ic, FixBS baseFilter, int bn, int[] firstBlock) {}
 
     private static void solve(Group group, int fixed, int k, Consumer<FixBS[]> cons) {
+        long t0 = System.nanoTime();
         TableGroup table = group.asTable();
         int ord = table.order();
         FixBS orderTwo = orderTwo(table);
@@ -132,6 +133,7 @@ public class BibdNonAbelianCliqueTest {
                 });
             });
         }
+        long t1 = System.nanoTime();
         if (initial.isEmpty()) {
             return;
         }
@@ -160,6 +162,7 @@ public class BibdNonAbelianCliqueTest {
                 }
             });
         });
+        long t2 = System.nanoTime();
         tasks.stream().parallel().forEach(task -> {
             FullState state = FullState.forRemaining(table, task.baseFilter, task.firstBlock, task.bn, k);
             if (state != null) {
@@ -167,6 +170,9 @@ public class BibdNonAbelianCliqueTest {
                         emitIfCanonical(table, task.ic.lst, des, task.ic.stab, trivial, cons));
             }
         });
+        long t3 = System.nanoTime();
+        System.out.printf("  stages: cliques=%.3fs (%d) | first=%.3fs (%d) | full=%.3fs%n",
+                (t1 - t0) / 1e9, initial.size(), (t2 - t1) / 1e9, tasks.size(), (t3 - t2) / 1e9);
     }
 
     private static void emitIfCanonical(TableGroup table, StabState[] lst, int[][] des,
