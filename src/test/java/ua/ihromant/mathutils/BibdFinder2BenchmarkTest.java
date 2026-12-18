@@ -96,6 +96,11 @@ public class BibdFinder2BenchmarkTest {
                 searchSec, estFullSec, estFullSec / 60.0);
     }
 
+    @Test
+    public void bench175Sample() {
+        runSampleBenchmark(new CyclicProduct(5, 5, 7), 7, 1000);
+    }
+
     //@Test
     public void bench175() {
         runBenchmark(new BenchCase(new CyclicProduct(5, 5, 7), 7, 3));
