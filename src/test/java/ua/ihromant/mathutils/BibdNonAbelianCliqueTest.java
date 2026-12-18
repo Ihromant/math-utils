@@ -78,10 +78,10 @@ public class BibdNonAbelianCliqueTest {
                 continue;
             }
             int sc = shortCard;
-            IntStream.range(0, suitable.length).parallel().forEach(pos -> {
+            for (int pos = 0; pos < suitable.length; pos++) {
                 int fstIdx = suitable[pos];
                 if (!isMinimalInOrbit(fstIdx, shStabIdx, authOnStab)) {
-                    return;
+                    continue;
                 }
                 StabState fst = stabilized[fstIdx];
                 FixBS fstOrd2 = afterShort.diff(fst.filter);
@@ -94,44 +94,71 @@ public class BibdNonAbelianCliqueTest {
                         initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
                     }
                 }
-                int[] suitableOne = IntStream.range(pos + 1, suitable.length)
-                        .map(j -> suitable[j])
+                int[] suitableOne = Arrays.stream(suitable, pos + 1, suitable.length)
                         .filter(j -> !fst.filter.intersects(stabilized[j].filter))
                         .toArray();
                 if (suitableOne.length == 0) {
-                    return;
+                    continue;
                 }
-                Graph g = Graph.by(suitableOne, (a, b) -> !stabilized[a].filter.intersects(stabilized[b].filter));
-                JNauty.instance().cliques(g, 1, ord, a -> {
-                    FixBS idxes = new FixBS(a);
-                    int cnt = idxes.cardinality();
-                    int[] cliqueIdx = new int[cnt + 1];
-                    cliqueIdx[0] = fstIdx;
-                    FixBS rem = fstOrd2.copy();
-                    int card = fstCrd;
-                    int p = 1;
-                    for (int i = idxes.nextSetBit(0); i >= 0; i = idxes.nextSetBit(i + 1)) {
-                        int stIdx = suitableOne[i];
-                        cliqueIdx[p++] = stIdx;
-                        StabState st = stabilized[stIdx];
-                        card += st.fCard;
-                        rem.andNot(st.filter);
-                    }
-                    if ((ord - 1 - card) % (k * (k - 1)) != 0 || !rem.isEmpty()) {
+                int[] fstStabIdx = Arrays.stream(shStabIdx)
+                        .filter(a -> authOnStab[a][fstIdx] == fstIdx)
+                        .toArray();
+                IntStream.range(0, suitableOne.length).parallel().forEach(pos2 -> {
+                    int sndIdx = suitableOne[pos2];
+                    if (!isMinimalInOrbit(sndIdx, fstStabIdx, authOnStab)) {
                         return;
                     }
-                    int[] cliqueStabIdx = cliqueStabilizer(cliqueIdx, shStabIdx, authOnStab);
-                    if (cliqueStabIdx == null) {
+                    StabState snd = stabilized[sndIdx];
+                    FixBS sndOrd2 = fstOrd2.diff(snd.filter);
+                    int sndCrd = fstCrd + snd.fCard;
+                    if ((ord - 1 - sndCrd) % (k * (k - 1)) == 0 && sndOrd2.isEmpty()) {
+                        int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx, sndIdx}, shStabIdx, authOnStab);
+                        if (cliqueStabIdx != null) {
+                            StabState[] lst = Arrays.copyOf(sh.curr, sh.curr.length + 2);
+                            lst[sh.curr.length] = fst;
+                            lst[sh.curr.length + 1] = snd;
+                            initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
+                        }
+                    }
+                    int[] suitableTwo = Arrays.stream(suitableOne, pos2 + 1, suitableOne.length)
+                            .filter(j -> !snd.filter.intersects(stabilized[j].filter))
+                            .toArray();
+                    if (suitableTwo.length == 0) {
                         return;
                     }
-                    StabState[] lst = new StabState[sh.curr.length + cliqueIdx.length];
-                    System.arraycopy(sh.curr, 0, lst, 0, sh.curr.length);
-                    for (int i = 0; i < cliqueIdx.length; i++) {
-                        lst[sh.curr.length + i] = stabilized[cliqueIdx[i]];
-                    }
-                    initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
+                    Graph g = Graph.by(suitableTwo, (a, b) -> !stabilized[a].filter.intersects(stabilized[b].filter));
+                    JNauty.instance().cliques(g, 1, ord, a -> {
+                        FixBS idxes = new FixBS(a);
+                        int cnt = idxes.cardinality();
+                        int[] cliqueIdx = new int[cnt + 2];
+                        cliqueIdx[0] = fstIdx;
+                        cliqueIdx[1] = sndIdx;
+                        FixBS rem = sndOrd2.copy();
+                        int card = sndCrd;
+                        int p = 2;
+                        for (int i = idxes.nextSetBit(0); i >= 0; i = idxes.nextSetBit(i + 1)) {
+                            int stIdx = suitableTwo[i];
+                            cliqueIdx[p++] = stIdx;
+                            StabState st = stabilized[stIdx];
+                            card += st.fCard;
+                            rem.andNot(st.filter);
+                        }
+                        if ((ord - 1 - card) % (k * (k - 1)) != 0 || !rem.isEmpty()) {
+                            return;
+                        }
+                        int[] cliqueStabIdx = cliqueStabilizer(cliqueIdx, shStabIdx, authOnStab);
+                        if (cliqueStabIdx == null) {
+                            return;
+                        }
+                        StabState[] lst = new StabState[sh.curr.length + cliqueIdx.length];
+                        System.arraycopy(sh.curr, 0, lst, 0, sh.curr.length);
+                        for (int i = 0; i < cliqueIdx.length; i++) {
+                            lst[sh.curr.length + i] = stabilized[cliqueIdx[i]];
+                        }
+                        initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
+                    });
                 });
-            });
+            }
         }
         long t1 = System.nanoTime();
         if (initial.isEmpty()) {
