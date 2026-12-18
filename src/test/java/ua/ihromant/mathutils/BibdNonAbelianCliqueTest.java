@@ -325,11 +325,12 @@ public class BibdNonAbelianCliqueTest {
     }
 
     private record FullState(TableGroup table, int k, int[][] design,
-                             FixBS[] filters, FixBS[] whiteLists) {
+                             FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
         static FullState forFirstBlock(TableGroup table, FixBS baseFilter, int k) {
             int ord = table.order();
             FixBS[] filters = new FixBS[k];
             FixBS[] whiteLists = new FixBS[k];
+            int[][] cands = new int[k][ord];
             for (int i = 0; i < k; i++) {
                 filters[i] = new FixBS(ord);
                 whiteLists[i] = new FixBS(ord);
@@ -341,7 +342,7 @@ public class BibdNonAbelianCliqueTest {
             if (fst < 0) {
                 return null;
             }
-            FullState state = new FullState(table, k, new int[1][k], filters, whiteLists);
+            FullState state = new FullState(table, k, new int[1][k], filters, whiteLists, cands);
             return state.acceptElem(0, 0, fst, 1) ? state : null;
         }
 
@@ -350,6 +351,7 @@ public class BibdNonAbelianCliqueTest {
             int maxDepth = (bn - 1) * k + 1;
             FixBS[] filters = new FixBS[maxDepth];
             FixBS[] whiteLists = new FixBS[maxDepth];
+            int[][] cands = new int[maxDepth][ord];
             for (int i = 0; i < maxDepth; i++) {
                 filters[i] = new FixBS(ord);
                 whiteLists[i] = new FixBS(ord);
@@ -374,7 +376,7 @@ public class BibdNonAbelianCliqueTest {
             if (fst < 0) {
                 return null;
             }
-            FullState state = new FullState(table, k, design, filters, whiteLists);
+            FullState state = new FullState(table, k, design, filters, whiteLists, cands);
             return state.acceptElem(0, 1, fst, 1) ? state : null;
         }
 
@@ -440,12 +442,42 @@ public class BibdNonAbelianCliqueTest {
         }
     }
 
+    private static boolean lacksSurvivors(int[] cand, int fromIdx, int len, FixBS filter, int[] opInvEl, int needed) {
+        int count = 0;
+        for (int j = fromIdx; j < len; j++) {
+            if (!filter.get(opInvEl[cand[j]]) && ++count == needed) {
+                return false;
+            }
+            if (len - j - 1 < needed - count) {
+                return true;
+            }
+        }
+        return true;
+    }
+
     private static void findFirstBlocks(FullState state, int depth, int idx,
                                         int[][] cliqueStab, Consumer<int[]> sink) {
+        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[0];
-        boolean last = idx == state.k - 1;
-        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+        int rem = state.k - idx - 1;
+        boolean last = rem == 0;
+        int start = currBlock[idx - 1] + 1;
+
+        int[] cand = state.cands[depth];
+        int len = 0;
+        for (int x = whiteList.nextSetBit(start); x >= 0; x = whiteList.nextSetBit(x + 1)) {
+            cand[len++] = x;
+        }
+        int limit = len - rem;
+        if (limit <= 0) {
+            return;
+        }
+
+        int[][] op = state.table.table();
+        int[] inv = state.table.inverses();
+        for (int i = 0; i < limit; i++) {
+            int el = cand[i];
             if (last) {
                 currBlock[idx] = el;
                 if (cliqueStab.length > 1) {
@@ -455,17 +487,39 @@ public class BibdNonAbelianCliqueTest {
                     }
                 }
                 sink.accept(currBlock);
-            } else if (state.acceptElem(depth, 0, el, idx)) {
-                findFirstBlocks(state, depth + 1, idx + 1, cliqueStab, sink);
+            } else {
+                if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
+                    continue;
+                }
+                if (state.acceptElem(depth, 0, el, idx)) {
+                    findFirstBlocks(state, depth + 1, idx + 1, cliqueStab, sink);
+                }
             }
         }
     }
 
     private static void searchFull(FullState state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
+        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[blockIdx];
-        boolean last = idx == state.k - 1;
-        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+        int rem = state.k - idx - 1;
+        boolean last = rem == 0;
+        int start = currBlock[idx - 1] + 1;
+
+        int[] cand = state.cands[depth];
+        int len = 0;
+        for (int x = whiteList.nextSetBit(start); x >= 0; x = whiteList.nextSetBit(x + 1)) {
+            cand[len++] = x;
+        }
+        int limit = len - rem;
+        if (limit <= 0) {
+            return;
+        }
+
+        int[][] op = state.table.table();
+        int[] inv = state.table.inverses();
+        for (int i = 0; i < limit; i++) {
+            int el = cand[i];
             if (last) {
                 currBlock[idx] = el;
                 if (blockIdx + 1 == state.design.length) {
@@ -477,8 +531,13 @@ public class BibdNonAbelianCliqueTest {
                 if (fst >= 0 && state.acceptElem(depth + 1, blockIdx + 1, fst, 1)) {
                     searchFull(state, depth + 2, 2, blockIdx + 1, sink);
                 }
-            } else if (state.acceptElem(depth, blockIdx, el, idx)) {
-                searchFull(state, depth + 1, idx + 1, blockIdx, sink);
+            } else {
+                if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
+                    continue;
+                }
+                if (state.acceptElem(depth, blockIdx, el, idx)) {
+                    searchFull(state, depth + 1, idx + 1, blockIdx, sink);
+                }
             }
         }
     }
