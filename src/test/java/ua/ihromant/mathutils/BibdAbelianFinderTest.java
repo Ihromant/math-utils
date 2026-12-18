@@ -7,158 +7,29 @@ import ua.ihromant.mathutils.group.SubGroup;
 import ua.ihromant.mathutils.group.TableGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+public class BibdAbelianFinderTest {
 
-public class BibdFinder2BenchmarkTest {
-    private record BenchCase(Group group, int k, int expectedUnique) {}
+    record ShortBlockOrbit(FixBS filter, int[][] stabAuths) {}
 
-    private static final List<BenchCase> FAST_CASES = List.of(
-            new BenchCase(new CyclicProduct(5, 5), 3, 3),
-            new BenchCase(new CyclicProduct(5, 5), 4, 1),
-            new BenchCase(new CyclicProduct(3, 3, 5), 5, 1),
-            new BenchCase(new CyclicProduct(7, 7), 4, 12)
-    );
-
-    @Test
-    public void benchFast() {
-        for (BenchCase c : FAST_CASES) {
-            runBenchmark(c);
-        }
-    }
-
-    @Test
-    public void bench49k3() {
-        runBenchmark(new BenchCase(new CyclicProduct(7, 7), 3, 3862));
-    }
-
-    @Test
-    public void bench81() {
-        runBenchmark(new BenchCase(new CyclicProduct(3, 3, 9), 5, 0));
-        runBenchmark(new BenchCase(new CyclicProduct(9, 9), 5, 14));
-        runBenchmark(new BenchCase(new CyclicProduct(3, 27), 5, 72));
-    }
-
-    @Test
-    public void bench121() {
-        runBenchmark(new BenchCase(new CyclicProduct(11, 11), 6, 20));
-    }
-
-    //@Test
-    public void bench169() {
-        runBenchmark(new BenchCase(new CyclicProduct(13, 13), 7, 7));
-    }
-
-    @Test
-    public void bench169Sample() {
-        runSampleBenchmark(new CyclicProduct(13, 13), 7, 1000);
-    }
-
-    private void runSampleBenchmark(Group group, int k, int sampleSize) {
-        int v = group.order();
-        int blocksNeeded = v / k / (k - 1);
-        TableGroup table = group.asTable();
-        FixBS[][] mirrorMask = buildMirrorMask(table, k);
-        int[][] auths = group.auth();
-        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, auths);
-
-        record Task(FixBS filter, int[] init) {}
-        long t0 = System.nanoTime();
-        List<Task> allTasks = new ArrayList<>();
-        for (ShortBlockOrbit orbit : orbits) {
-            for (int[] init : findFirstBlocks(table, mirrorMask, k, orbit.filter(), orbit.stabAuths())) {
-                allTasks.add(new Task(orbit.filter(), init));
-            }
-        }
-        long t1 = System.nanoTime();
-
-        List<Task> sample = new ArrayList<>(allTasks);
-        Collections.shuffle(sample, new java.util.Random(42));
-        if (sample.size() > sampleSize) {
-            sample = sample.subList(0, sampleSize);
-        }
-
-        List<int[][]> rawDesigns = Collections.synchronizedList(new ArrayList<>());
-        if (blocksNeeded == 1) {
-            sample.forEach(task -> rawDesigns.add(new int[][]{task.init()}));
-        } else {
-            sample.parallelStream().forEach(task -> {
-                int[][] design = new int[blocksNeeded][k];
-                System.arraycopy(task.init(), 0, design[0], 0, k);
-                State initial = State.forDesign(table, mirrorMask, task.filter(), design, k, 1);
-                calcCycles(initial, 1, 2, 1, rawDesigns::add);
-            });
-        }
-        long t2 = System.nanoTime();
-
-        double searchSec = (t2 - t1) / 1e9;
-        double estFullSec = searchSec * allTasks.size() / sample.size();
-        System.out.printf("%s (v=%d, k=%d, orbits=%d) | firstBlocks=%d (%.2fs) | sample=%d | raw=%d | search=%.2fs | estFull=%.1fs (%.1f min)%n",
-                group.name(), v, k, orbits.size(),
-                allTasks.size(), (t1 - t0) / 1e9,
-                sample.size(), rawDesigns.size(),
-                searchSec, estFullSec, estFullSec / 60.0);
-    }
-
-    private static int[] buildShortBlock(FixBS filter, int v, int k, int rest) {
-        int[] sb = new int[k];
-        int pos = 1;
-        for (int x = filter.nextSetBit(1); x >= 0; x = filter.nextSetBit(x + 1)) {
-            sb[pos++] = x;
-        }
-        if (rest == k - 1) {
-            sb[pos] = v;
-        }
-        return sb;
-    }
-
-    private static List<int[][]> collectCanonicalMirrors(int[][] bDes, int[][] auths, TableGroup table) {
-        int n = bDes.length;
-        int pow = 1 << (n - 1);
-        List<int[][]> out = new ArrayList<>();
-        for (int mask = 0; mask < pow; mask++) {
-            int[][] des = new int[n][];
-            des[0] = bDes[0];
-            for (int j = 1; j < n; j++) {
-                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], table);
-            }
-            if (isCanonical(des, auths, table)) {
-                out.add(des);
-            }
-        }
-        return out;
-    }
-
-    @Test
-    public void bench125() {
-        runBenchmark(new BenchCase(new CyclicProduct(5, 25), 6, 32));
-        runBenchmark(new BenchCase(new CyclicProduct(5, 5, 5), 6, 8));
-    }
-
-    @Test
-    public void bench126() {
-        runBenchmark(new BenchCase(new CyclicProduct(2, 3, 3, 7), 6, 24));
-    }
-
-    @Test
-    public void bench175Sample() {
-        runSampleBenchmark(new CyclicProduct(5, 5, 7), 7, 1000);
-    }
-
-    //@Test
-    public void bench175() {
-        runBenchmark(new BenchCase(new CyclicProduct(5, 5, 7), 7, 3));
-    }
-
-    private static FixBS[][] buildMirrorMask(TableGroup table, int k) {
+    static FixBS[][] buildMirrorMask(TableGroup table, int k) {
         if (!table.isCommutative()) {
             throw new IllegalArgumentException("Group must be commutative: " + table.name());
         }
@@ -182,9 +53,7 @@ public class BibdFinder2BenchmarkTest {
         return mirrorMask;
     }
 
-    private record ShortBlockOrbit(FixBS filter, int[][] stabAuths) {}
-
-    private static List<ShortBlockOrbit> shortBlockOrbits(Group table, int k, int[][] auths) {
+    static List<ShortBlockOrbit> shortBlockOrbits(Group table, int k, int[][] auths) {
         int v = table.order();
         int rest = v % (k * (k - 1));
         if (rest == 1) {
@@ -218,89 +87,7 @@ public class BibdFinder2BenchmarkTest {
         return orbits;
     }
 
-    private void runBenchmark(BenchCase c) {
-        Group group = c.group();
-        int k = c.k();
-        int v = group.order();
-        int blocksNeeded = v / k / (k - 1);
-        int rest = v % (k * (k - 1));
-        TableGroup table = group.asTable();
-        FixBS[][] mirrorMask = buildMirrorMask(table, k);
-        int[][] auths = group.auth();
-        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, auths);
-
-        int totalFirstBlocks = 0;
-        int totalRaw = 0;
-        long uniqueCount = 0;
-        long firstNanos = 0;
-        long searchNanos = 0;
-        long filterNanos = 0;
-        List<int[][]> allCanonical = new ArrayList<>();
-
-        for (ShortBlockOrbit orbit : orbits) {
-            long t0 = System.nanoTime();
-            List<int[]> firstBlocks = findFirstBlocks(table, mirrorMask, k, orbit.filter(), orbit.stabAuths());
-            long t1 = System.nanoTime();
-
-            List<int[][]> rawDesigns;
-            if (blocksNeeded == 1) {
-                rawDesigns = firstBlocks.stream().map(init -> new int[][]{init}).toList();
-            } else {
-                rawDesigns = Collections.synchronizedList(new ArrayList<>());
-                firstBlocks.parallelStream().forEach(init -> {
-                    int[][] design = new int[blocksNeeded][k];
-                    System.arraycopy(init, 0, design[0], 0, k);
-                    State initial = State.forDesign(table, mirrorMask, orbit.filter(), design, k, 1);
-                    calcCycles(initial, 1, 2, 1, rawDesigns::add);
-                });
-            }
-            long t2 = System.nanoTime();
-
-            List<int[][]> orbitCanonical = rawDesigns.parallelStream()
-                    .flatMap(des -> collectCanonicalMirrors(des, orbit.stabAuths(), table).stream())
-                    .toList();
-            long t3 = System.nanoTime();
-
-            if (rest == k || rest == k - 1) {
-                int[] sb = buildShortBlock(orbit.filter(), v, k, rest);
-                for (int[][] des : orbitCanonical) {
-                    int[][] full = Arrays.copyOf(des, des.length + 1);
-                    full[des.length] = sb;
-                    allCanonical.add(full);
-                }
-            } else {
-                allCanonical.addAll(orbitCanonical);
-            }
-
-            totalFirstBlocks += firstBlocks.size();
-            totalRaw += rawDesigns.size();
-            uniqueCount += orbitCanonical.size();
-            firstNanos += (t1 - t0);
-            searchNanos += (t2 - t1);
-            filterNanos += (t3 - t2);
-        }
-
-        long nonIso = -1;
-        if (allCanonical.size() <= 500) {
-            nonIso = allCanonical.parallelStream()
-                    .map(full -> new FixBS(Liner.byDiffFamily(table, full).graphData().canonical()))
-                    .distinct()
-                    .count();
-        }
-
-        System.out.printf("%s (v=%d, k=%d, orbits=%d) | firstBlocks=%d (%.2fs) | raw=%d | unique=%d | nonIso=%d | search=%.2fs | filter=%.2fs%n",
-                group.name(), v, k, orbits.size(),
-                totalFirstBlocks, firstNanos / 1e9,
-                totalRaw, uniqueCount, nonIso,
-                searchNanos / 1e9, filterNanos / 1e9);
-
-        if (c.expectedUnique() >= 0) {
-            assertEquals(c.expectedUnique(), uniqueCount,
-                    "Unique count mismatch for " + group.name() + ", k=" + k);
-        }
-    }
-
-    private static List<int[]> findFirstBlocks(TableGroup table, FixBS[][] mirrorMask, int k, FixBS filter, int[][] auths) {
+    static List<int[]> findFirstBlocks(TableGroup table, FixBS[][] mirrorMask, int k, FixBS filter, int[][] auths) {
         List<int[]> res = new ArrayList<>();
         State initial = State.forDesign(table, mirrorMask, filter, new int[1][k], k, 0);
         int[][][] authsToSmall = buildAuthsToSmall(auths, table.order(), initial.design[0][1]);
@@ -422,9 +209,10 @@ public class BibdFinder2BenchmarkTest {
         return true;
     }
 
-    private record State(TableGroup table, FixBS[][] mirrorMask, int k, int[][] design, FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
-        private static State forDesign(TableGroup table, FixBS[][] mirrorMask, FixBS baseFilter,
-                                       int[][] baseDesign, int k, int blockIdx) {
+    record State(TableGroup table, FixBS[][] mirrorMask, int k, int[][] design,
+                 FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
+        static State forDesign(TableGroup table, FixBS[][] mirrorMask, FixBS baseFilter,
+                               int[][] baseDesign, int k, int blockIdx) {
             int v = table.order();
             int maxDepth = baseDesign.length * k + 1;
             FixBS[] filters = new FixBS[maxDepth];
@@ -559,7 +347,7 @@ public class BibdFinder2BenchmarkTest {
         return true;
     }
 
-    private static void calcCycles(State state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
+    static void calcCycles(State state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
         FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[blockIdx];
@@ -617,6 +405,35 @@ public class BibdFinder2BenchmarkTest {
                 }
             }
         }
+    }
+
+    static int[] buildShortBlock(FixBS filter, int v, int k, int rest) {
+        int[] sb = new int[k];
+        int pos = 1;
+        for (int x = filter.nextSetBit(1); x >= 0; x = filter.nextSetBit(x + 1)) {
+            sb[pos++] = x;
+        }
+        if (rest == k - 1) {
+            sb[pos] = v;
+        }
+        return sb;
+    }
+
+    static List<int[][]> collectCanonicalMirrors(int[][] bDes, int[][] auths, TableGroup table) {
+        int n = bDes.length;
+        int pow = 1 << (n - 1);
+        List<int[][]> out = new ArrayList<>();
+        for (int mask = 0; mask < pow; mask++) {
+            int[][] des = new int[n][];
+            des[0] = bDes[0];
+            for (int j = 1; j < n; j++) {
+                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], table);
+            }
+            if (isCanonical(des, auths, table)) {
+                out.add(des);
+            }
+        }
+        return out;
     }
 
     private static int[] mirrorBlock(int[] base, TableGroup table) {
@@ -684,5 +501,177 @@ public class BibdFinder2BenchmarkTest {
             }
         }
         return true;
+    }
+
+    // --- File / console workflows ---
+
+    @Test
+    public void firstCyclesToFile() throws IOException {
+        Group gr = new CyclicProduct(13, 13);
+        int k = 7;
+        TableGroup table = gr.asTable();
+        FixBS[][] mirrorMask = buildMirrorMask(table, k);
+        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, gr.auth());
+        for (int o = 0; o < orbits.size(); o++) {
+            ShortBlockOrbit orbit = orbits.get(o);
+            String suffix = orbits.size() > 1 ? "-o" + o : "";
+            File f = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + "beg.txt");
+            try (FileOutputStream fos = new FileOutputStream(f);
+                 BufferedOutputStream bos = new BufferedOutputStream(fos);
+                 PrintStream ps = new PrintStream(bos)) {
+                List<int[]> firstBlocks = findFirstBlocks(table, mirrorMask, k, orbit.filter(), orbit.stabAuths());
+                for (int[] block : firstBlocks) {
+                    ps.println(Arrays.toString(block));
+                }
+                System.out.println(gr.name() + suffix + " firstBlocks=" + firstBlocks.size());
+            }
+        }
+    }
+
+    @Test
+    public void toConsole() throws IOException {
+        Group gr = new CyclicProduct(11, 11);
+        int v = gr.order();
+        int k = 6;
+        TableGroup table = gr.asTable();
+        FixBS[][] mirrorMask = buildMirrorMask(table, k);
+        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, gr.auth());
+        for (int o = 0; o < orbits.size(); o++) {
+            String suffix = orbits.size() > 1 ? "-o" + o : "";
+            File beg = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + "beg.txt");
+            try (FileInputStream allFis = new FileInputStream(beg);
+                 InputStreamReader allIsr = new InputStreamReader(allFis);
+                 BufferedReader allBr = new BufferedReader(allIsr)) {
+                Set<List<FixBS>> set = allBr.lines().map(l -> readPartial(l, v)).collect(Collectors.toSet());
+                logResultsDepth(System.out, table, mirrorMask, orbits.get(o).filter(), k, set.stream().map(st -> st.stream()
+                        .map(bs -> bs.stream().toArray()).toArray(int[][]::new)).toList());
+            }
+        }
+    }
+
+    @Test
+    public void toFile() throws IOException {
+        Group gr = new CyclicProduct(13, 13);
+        int v = gr.order();
+        int k = 7;
+        TableGroup table = gr.asTable();
+        FixBS[][] mirrorMask = buildMirrorMask(table, k);
+        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, gr.auth());
+        for (int o = 0; o < orbits.size(); o++) {
+            String suffix = orbits.size() > 1 ? "-o" + o : "";
+            File f = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + ".txt");
+            File beg = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + "beg.txt");
+            try (FileOutputStream fos = new FileOutputStream(f, true);
+                 BufferedOutputStream bos = new BufferedOutputStream(fos);
+                 PrintStream ps = new PrintStream(bos);
+                 FileInputStream allFis = new FileInputStream(beg);
+                 InputStreamReader allIsr = new InputStreamReader(allFis);
+                 BufferedReader allBr = new BufferedReader(allIsr);
+                 FileInputStream fis = new FileInputStream(f);
+                 InputStreamReader isr = new InputStreamReader(fis);
+                 BufferedReader br = new BufferedReader(isr)) {
+                Set<List<FixBS>> set = allBr.lines().map(l -> readPartial(l, v)).collect(Collectors.toSet());
+                br.lines().forEach(l -> {
+                    if (l.contains("[[")) {
+                        System.out.println(l);
+                    } else {
+                        set.remove(readPartial(l, v));
+                    }
+                });
+                logResultsDepth(ps, table, mirrorMask, orbits.get(o).filter(), k, set.stream().map(st -> st.stream()
+                        .map(bs -> bs.stream().toArray()).toArray(int[][]::new)).toList());
+            }
+        }
+    }
+
+    private static List<FixBS> readPartial(String line, int v) {
+        String[] sp = line.substring(1, line.length() - 1).split("] \\[");
+        return Arrays.stream(sp).map(p -> FixBS.of(v, Arrays.stream(p.split(", ")).mapToInt(Integer::parseInt).toArray())).collect(Collectors.toList());
+    }
+
+    private static void logResultsDepth(PrintStream destination, TableGroup table, FixBS[][] mirrorMask,
+                                        FixBS baseFilter, int k, List<int[][]> unProcessed) {
+        int v = table.order();
+        System.out.println(table.name() + " " + k);
+        System.out.println("Initial size " + unProcessed.size());
+        int blocksNeeded = v / k / (k - 1);
+        AtomicInteger counter = new AtomicInteger();
+        long time = System.currentTimeMillis();
+        Consumer<int[][]> designConsumer = design -> {
+            counter.incrementAndGet();
+            String str = Arrays.deepToString(design);
+            destination.println(str);
+            destination.flush();
+            if (destination != System.out) {
+                System.out.println(str);
+            }
+        };
+        AtomicInteger cnt = new AtomicInteger();
+        unProcessed.stream().parallel().forEach(init -> {
+            if (init.length == blocksNeeded) {
+                designConsumer.accept(init);
+            } else {
+                int[][] design = new int[blocksNeeded][k];
+                for (int i = 0; i < init.length; i++) {
+                    System.arraycopy(init[i], 0, design[i], 0, k);
+                }
+                State initial = State.forDesign(table, mirrorMask, baseFilter, design, k, init.length);
+                calcCycles(initial, 1, 2, init.length, designConsumer);
+            }
+            if (destination != System.out) {
+                destination.println(Arrays.stream(init).map(Arrays::toString).collect(Collectors.joining(" ")));
+                destination.flush();
+            }
+            int val = cnt.incrementAndGet();
+            if (val % 1000 == 0) {
+                System.out.println(val);
+            }
+        });
+        System.out.println("Results: " + counter.get() + ", time elapsed: " + (System.currentTimeMillis() - time));
+    }
+
+    @Test
+    public void filter() throws IOException {
+        Group gr = new CyclicProduct(13, 13);
+        int v = gr.order();
+        int k = 7;
+        int rest = v % (k * (k - 1));
+        TableGroup table = gr.asTable();
+        buildMirrorMask(table, k);
+        List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, gr.auth());
+        for (int o = 0; o < orbits.size(); o++) {
+            ShortBlockOrbit orbit = orbits.get(o);
+            String suffix = orbits.size() > 1 ? "-o" + o : "";
+            File refined = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + "ref.txt");
+            File unrefined = new File("/home/ihromant/maths/diffSets/nbeg", k + "-" + gr.name() + suffix + ".txt");
+            int[] sb = (rest == k || rest == k - 1) ? buildShortBlock(orbit.filter(), v, k, rest) : null;
+            AtomicInteger ai = new AtomicInteger();
+            try (FileInputStream fis = new FileInputStream(unrefined);
+                 InputStreamReader isr = new InputStreamReader(fis);
+                 BufferedReader br = new BufferedReader(isr);
+                 FileOutputStream fos = new FileOutputStream(refined);
+                 BufferedOutputStream bos = new BufferedOutputStream(fos);
+                 PrintStream ps = new PrintStream(bos)) {
+                br.lines().forEach(l -> {
+                    if (!l.contains("[[")) {
+                        return;
+                    }
+                    String[] sp = l.substring(2, l.length() - 2).split("], \\[");
+                    int[][] bDes = Arrays.stream(sp)
+                            .map(pt -> Arrays.stream(pt.split(", ")).mapToInt(Integer::parseInt).toArray())
+                            .toArray(int[][]::new);
+                    for (int[][] des : collectCanonicalMirrors(bDes, orbit.stabAuths(), table)) {
+                        int[][] full = sb == null ? des : Arrays.copyOf(des, des.length + 1);
+                        if (sb != null) {
+                            full[des.length] = sb;
+                        }
+                        System.out.println(Liner.byDiffFamily(table, full).hyperbolicFreq() + " " + Arrays.deepToString(full));
+                        ps.println(Arrays.deepToString(des));
+                        ai.incrementAndGet();
+                    }
+                });
+                System.out.println(gr.name() + suffix + " unique=" + ai.get());
+            }
+        }
     }
 }
