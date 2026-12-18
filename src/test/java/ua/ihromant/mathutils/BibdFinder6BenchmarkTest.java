@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -86,11 +87,15 @@ public class BibdFinder6BenchmarkTest {
         List<int[]> firstBlocks = findFirstBlocks(v, k, filter, multipliers);
         double firstSec = (System.nanoTime() - t0) / 1e9;
 
-        int sampleSize = 100;
-        int step = Math.max(1, firstBlocks.size() / sampleSize);
+        int sampleSize = Math.min(1000, firstBlocks.size());
+        List<int[]> pool = new ArrayList<>(firstBlocks);
+        Random rnd = new Random(42);
         List<int[]> sample = new ArrayList<>(sampleSize);
-        for (int i = 0; i < firstBlocks.size() && sample.size() < sampleSize; i += step) {
-            sample.add(firstBlocks.get(i));
+        for (int i = 0; i < sampleSize; i++) {
+            int j = i + rnd.nextInt(pool.size() - i);
+            int[] picked = pool.get(j);
+            pool.set(j, pool.get(i));
+            sample.add(picked);
         }
 
         long t1 = System.nanoTime();
