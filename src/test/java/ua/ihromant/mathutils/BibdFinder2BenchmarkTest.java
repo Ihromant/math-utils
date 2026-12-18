@@ -60,7 +60,7 @@ public class BibdFinder2BenchmarkTest {
         runBenchmark(new BenchCase(new CyclicProduct(5, 5, 7), 7, 3));
     }
 
-    private record GroupTables(int v, int[][] op, int[] inv, int[][] sqRoots) {
+    private record GroupTables(int v, int[][] op, int[] inv, int[][] sqRoots, boolean abelian) {
         private static GroupTables of(Group table) {
             int v = table.order();
             int[][] op = new int[v][v];
@@ -73,7 +73,7 @@ public class BibdFinder2BenchmarkTest {
                     op[i][j] = table.op(i, j);
                 }
             }
-            return new GroupTables(v, op, inv, sqRoots);
+            return new GroupTables(v, op, inv, sqRoots, table.isCommutative());
         }
     }
 
@@ -101,8 +101,8 @@ public class BibdFinder2BenchmarkTest {
         long t2 = System.nanoTime();
 
         long uniqueCount = rawDesigns.parallelStream()
-                .filter(des -> isCanonical(des, auths, table))
-                .count();
+                .mapToLong(des -> countCanonicalMirrors(des, auths, table, gt))
+                .sum();
         long t3 = System.nanoTime();
 
         System.out.printf("%s (v=%d, k=%d) | firstBlocks=%d (%.2fs) | raw=%d | unique=%d | search=%.2fs | filter=%.2fs%n",
@@ -245,6 +245,13 @@ public class BibdFinder2BenchmarkTest {
                     newWhiteList.clear(opNv[outDiff]);
                 }
             }
+            if (idx == 2 && gt.abelian) {
+                int b1 = block[1];
+                int[] opB1 = op[b1];
+                for (int y = b1 + 1; y < el; y++) {
+                    newWhiteList.clear(opB1[inv[y]]);
+                }
+            }
             int[] opInvEl = op[invEl];
             int survived = 0;
             for (int x = newWhiteList.nextSetBit(el + 1); x >= 0; x = newWhiteList.nextSetBit(x + 1)) {
@@ -307,6 +314,9 @@ public class BibdFinder2BenchmarkTest {
         int[][] op = state.gt.op;
         int[] inv = state.gt.inv;
         for (int el = whiteList.nextSetBit(start); el >= 0 && el < maxEl; el = whiteList.nextSetBit(el + 1)) {
+            if (idx == 2 && state.gt.abelian && op[currBlock[1]][inv[el]] <= el) {
+                continue;
+            }
             if (last) {
                 currBlock[idx] = el;
                 if (blockIdx + 1 == state.design.length) {
@@ -331,6 +341,41 @@ public class BibdFinder2BenchmarkTest {
                 }
             }
         }
+    }
+
+    private static long countCanonicalMirrors(int[][] bDes, int[][] auths, Group table, GroupTables gt) {
+        if (!gt.abelian) {
+            return isCanonical(bDes, auths, table) ? 1 : 0;
+        }
+        int n = bDes.length;
+        int pow = 1 << (n - 1);
+        long count = 0;
+        for (int mask = 0; mask < pow; mask++) {
+            int[][] des = new int[n][];
+            des[0] = bDes[0];
+            for (int j = 1; j < n; j++) {
+                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], gt);
+            }
+            if (isCanonical(des, auths, table)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int[] mirrorBlock(int[] base, GroupTables gt) {
+        int k = base.length;
+        int[] res = new int[k];
+        int b1 = base[1];
+        res[0] = 0;
+        res[1] = b1;
+        int[] opB1 = gt.op[b1];
+        int[] inv = gt.inv;
+        for (int i = 2; i < k; i++) {
+            res[i] = opB1[inv[base[i]]];
+        }
+        Arrays.sort(res, 2, k);
+        return res;
     }
 
     private static boolean bigger(int[][] design, int[][] candidate, int blockIdx) {
