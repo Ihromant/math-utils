@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import ua.ihromant.jnauty.JNauty;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.SubGroup;
+import ua.ihromant.mathutils.group.TableGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.io.IOException;
@@ -35,7 +36,7 @@ public class BibdNonAbelianCliqueTest {
     }
 
     private static void solve(Group group, int fixed, int k, Consumer<FixBS[]> cons) {
-        Group table = group.asTable();
+        TableGroup table = group.asTable();
         int ord = table.order();
         FixBS orderTwo = orderTwo(table);
         List<Des> shortDes = generateShortDes(table, orderTwo, k, fixed);
@@ -57,7 +58,9 @@ public class BibdNonAbelianCliqueTest {
             if ((ord - 1 - shortCard) % (k * (k - 1)) == 0 && afterShort.isEmpty()) {
                 initial.add(sh.curr());
             }
-            StabState[] suitable = Arrays.stream(stabilized).filter(st -> !st.filter.intersects(sh.filter)).toArray(StabState[]::new);
+            StabState[] suitable = Arrays.stream(stabilized)
+                    .filter(st -> !st.filter.intersects(sh.filter))
+                    .toArray(StabState[]::new);
             if (suitable.length == 0) {
                 continue;
             }
@@ -95,36 +98,135 @@ public class BibdNonAbelianCliqueTest {
         if (initial.isEmpty()) {
             return;
         }
+        boolean canPruneFirst = initial.size() == 1 && initial.getFirst().length <= 1;
         initial.stream().parallel().forEach(lst -> {
             FixBS ftr = Arrays.stream(lst).map(StabState::filter).reduce(new FixBS(ord), FixBS::union);
             int bn = (ord - 1 - ftr.cardinality()) / k / (k - 1);
-            FixBS whiteList = ftr.copy();
-            whiteList.flip(1, ord);
-            Predicate<int[][]> fCons = des -> {
-                if ((lst.length == 0 || lst.length == 1 && initial.size() == 1) && des.length == 1 && Arrays.stream(auths)
-                        .anyMatch(auth -> bigger(new FixBS[]{FixBS.of(ord, des[0])}, auth, table))) {
-                    return true;
-                }
-                if (des.length < bn) {
-                    return false;
-                }
+            Consumer<int[][]> onSolution = des -> {
                 FixBS[] base = Stream.concat(Arrays.stream(lst).map(StabState::block),
-                        Arrays.stream(des).map(a -> FixBS.of(ord, a))).map(a -> minimalTuple(a, trivial, table)).toArray(FixBS[]::new);
+                                Arrays.stream(des).map(a -> FixBS.of(ord, a)))
+                        .map(a -> minimalTuple(a, trivial, table))
+                        .toArray(FixBS[]::new);
                 Arrays.sort(base);
                 if (Arrays.stream(auths).anyMatch(auth -> bigger(base, auth, table))) {
-                    return true;
+                    return;
                 }
                 cons.accept(base);
-                return true;
             };
             if (bn == 0) {
-                fCons.test(new int[0][]);
+                onSolution.accept(new int[0][]);
             } else {
-                int next = ftr.nextClearBit(1);
-                DiffState diffState = new DiffState(new int[k], 1, ftr, whiteList).acceptElem(table, next);
-                searchUniqueDesigns(table, k, new int[0][], diffState, fCons);
+                FullState state = FullState.forDesign(table, ftr, bn, k);
+                searchFull(state, 1, 2, 0, canPruneFirst, auths, onSolution);
             }
         });
+    }
+
+    private record FullState(TableGroup table, int k, int[][] design,
+                             FixBS[] filters, FixBS[] whiteLists) {
+        static FullState forDesign(TableGroup table, FixBS baseFilter, int bn, int k) {
+            int ord = table.order();
+            int maxDepth = bn * k + 1;
+            FixBS[] filters = new FixBS[maxDepth];
+            FixBS[] whiteLists = new FixBS[maxDepth];
+            for (int i = 0; i < maxDepth; i++) {
+                filters[i] = new FixBS(ord);
+                whiteLists[i] = new FixBS(ord);
+            }
+            filters[0].copyFrom(baseFilter);
+            whiteLists[0].copyFrom(baseFilter);
+            whiteLists[0].flip(1, ord);
+            FullState state = new FullState(table, k, new int[bn][k], filters, whiteLists);
+            int fst = whiteLists[0].nextSetBit(1);
+            state.acceptElem(0, 0, fst, 1);
+            return state;
+        }
+
+        private void acceptElem(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
+            block[idx] = el;
+            FixBS newFilter = filters[depth + 1];
+            FixBS newWhiteList = whiteLists[depth + 1];
+            newFilter.copyFrom(filters[depth]);
+            newWhiteList.copyFrom(whiteLists[depth]);
+            int[][] op = table.table();
+            int[] inv = table.inverses();
+            int[][] sqRoots = table.squareRoots();
+            int invEl = inv[el];
+            int[] opEl = op[el];
+            int[] opInvEl = op[invEl];
+            for (int i = 0; i < idx; i++) {
+                int val = block[i];
+                int diff = op[inv[val]][el];
+                int outDiff = opInvEl[val];
+                newFilter.set(diff);
+                newFilter.set(outDiff);
+                int[] opVal = op[val];
+                for (int rt : sqRoots[diff]) {
+                    newWhiteList.clear(opVal[rt]);
+                }
+                for (int rt : sqRoots[outDiff]) {
+                    newWhiteList.clear(opEl[rt]);
+                }
+                for (int j = 0; j <= idx; j++) {
+                    int[] opNv = op[block[j]];
+                    newWhiteList.clear(opNv[diff]);
+                    newWhiteList.clear(opNv[outDiff]);
+                }
+            }
+            for (int diff = newFilter.nextSetBit(0); diff >= 0; diff = newFilter.nextSetBit(diff + 1)) {
+                newWhiteList.clear(opEl[diff]);
+            }
+        }
+
+        private void acceptLast(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
+            block[idx] = el;
+            FixBS newFilter = filters[depth + 1];
+            newFilter.copyFrom(filters[depth]);
+            int[][] op = table.table();
+            int[] inv = table.inverses();
+            int[] opInvEl = op[inv[el]];
+            for (int i = 0; i < idx; i++) {
+                int val = block[i];
+                newFilter.set(op[inv[val]][el]);
+                newFilter.set(opInvEl[val]);
+            }
+            FixBS nextWhiteList = whiteLists[depth + 1];
+            nextWhiteList.copyFrom(newFilter);
+            nextWhiteList.flip(1, table.order());
+        }
+    }
+
+    private static void searchFull(FullState state, int depth, int idx, int blockIdx,
+                                   boolean pruneFirst, int[][] auths, Consumer<int[][]> sink) {
+        FixBS whiteList = state.whiteLists[depth];
+        int[] currBlock = state.design[blockIdx];
+        boolean last = idx == state.k - 1;
+        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+            if (last) {
+                currBlock[idx] = el;
+                if (blockIdx == 0 && pruneFirst) {
+                    FixBS[] single = new FixBS[]{FixBS.of(state.table.order(), currBlock)};
+                    if (Arrays.stream(auths).anyMatch(auth -> bigger(single, auth, state.table))) {
+                        continue;
+                    }
+                }
+                if (blockIdx + 1 == state.design.length) {
+                    sink.accept(state.design);
+                    continue;
+                }
+                state.acceptLast(depth, blockIdx, el, idx);
+                int fst = state.whiteLists[depth + 1].nextSetBit(1);
+                if (fst >= 0) {
+                    state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
+                    searchFull(state, depth + 2, 2, blockIdx + 1, pruneFirst, auths, sink);
+                }
+            } else {
+                state.acceptElem(depth, blockIdx, el, idx);
+                searchFull(state, depth + 1, idx + 1, blockIdx, pruneFirst, auths, sink);
+            }
+        }
     }
 
     private static List<Des> generateShortDes(Group table, FixBS orderTwo, int k, int fixed) {
@@ -262,26 +364,6 @@ public class BibdNonAbelianCliqueTest {
         return cmp < 0;
     }
 
-    private static void searchUniqueDesigns(Group group, int k, int[][] design, DiffState state, Predicate<int[][]> sink) {
-        if (state.idx() == k) {
-            int[][] nextDesign = Arrays.copyOf(design, design.length + 1);
-            nextDesign[design.length] = state.block;
-            if (sink.test(nextDesign)) {
-                return;
-            }
-            FixBS nextWhitelist = state.filter.copy();
-            nextWhitelist.flip(1, group.order());
-            DiffState nextState = new DiffState(new int[k], 1, state.filter, nextWhitelist).acceptElem(group, state.filter.nextClearBit(1));
-            searchUniqueDesigns(group, k, nextDesign, nextState, sink);
-        } else {
-            FixBS whiteList = state.whiteList;
-            for (int el = whiteList.nextSetBit(state.last() + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
-                DiffState nextState = state.acceptElem(group, el);
-                searchUniqueDesigns(group, k, design, nextState, sink);
-            }
-        }
-    }
-
     private record StabState(FixBS block, FixBS stabilizer, FixBS filter, FixBS selfDiff, int fCard) {
         public static StabState fromBlock(Group g, int k, FixBS block) {
             FixBS empty = new FixBS(g.order());
@@ -347,49 +429,6 @@ public class BibdNonAbelianCliqueTest {
                 queue.andNot(newBlock);
             }
             return new StabState(newBlock, newStabilizer, newFilter, newSelfDiff, newFilter.cardinality());
-        }
-    }
-
-    private record DiffState(int[] block, int idx, FixBS filter, FixBS whiteList) {
-        private DiffState acceptElem(Group group, int el) {
-            int[] nextBlock = block.clone();
-            nextBlock[idx] = el;
-            int nextIdx = idx + 1;
-            boolean tupleFinished = nextIdx == block.length;
-            FixBS newFilter = filter.copy();
-            FixBS newWhiteList = whiteList.copy();
-            int invEl = group.inv(el);
-            for (int i = 0; i < idx; i++) {
-                int val = block[i];
-                int diff = group.op(group.inv(val), el);
-                int outDiff = group.op(invEl, val);
-                newFilter.set(diff);
-                newFilter.set(outDiff);
-                if (tupleFinished) {
-                    continue;
-                }
-                for (int rt : group.squareRoots(diff)) {
-                    newWhiteList.clear(group.op(val, rt));
-                }
-                for (int rt : group.squareRoots(outDiff)) {
-                    newWhiteList.clear(group.op(el, rt));
-                }
-                for (int j = 0; j <= idx; j++) {
-                    int nv = nextBlock[j];
-                    newWhiteList.clear(group.op(nv, diff));
-                    newWhiteList.clear(group.op(nv, outDiff));
-                }
-            }
-            if (!tupleFinished) {
-                for (int diff = newFilter.nextSetBit(0); diff >= 0; diff = newFilter.nextSetBit(diff + 1)) {
-                    newWhiteList.clear(group.op(el, diff));
-                }
-            }
-            return new DiffState(nextBlock, nextIdx, newFilter, newWhiteList);
-        }
-
-        public int last() {
-            return block[idx - 1];
         }
     }
 
