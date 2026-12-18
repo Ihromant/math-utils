@@ -596,13 +596,19 @@ public class BibdNonAbelianCliqueTest {
 
     private static void findFirstBlocks(FullState state, int depth, int idx,
                                         int[][][] authsToSmall, int[] rel, int[] shifted, Consumer<int[]> sink) {
-        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[0];
         int rem = state.k - idx - 1;
-        boolean last = rem == 0;
         int start = currBlock[idx - 1] + 1;
-
+        if (rem == 0) {
+            for (int el = whiteList.nextSetBit(start); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+                currBlock[idx] = el;
+                if (authsToSmall == null || isMinimalPrefix(currBlock, state.k, authsToSmall, state.table, rel, shifted)) {
+                    sink.accept(currBlock);
+                }
+            }
+            return;
+        }
         int[] cand = state.cands[depth];
         int len = 0;
         for (int x = whiteList.nextSetBit(start); x >= 0; x = whiteList.nextSetBit(x + 1)) {
@@ -612,53 +618,31 @@ public class BibdNonAbelianCliqueTest {
         if (limit <= 0) {
             return;
         }
-
+        FixBS filter = state.filters[depth];
         int[][] op = state.table.table();
         int[] inv = state.table.inverses();
         for (int i = 0; i < limit; i++) {
             int el = cand[i];
-            if (last) {
-                currBlock[idx] = el;
-                if (authsToSmall == null || isMinimalPrefix(currBlock, state.k, authsToSmall, state.table, rel, shifted)) {
-                    sink.accept(currBlock);
-                }
-            } else {
-                if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
-                    continue;
-                }
-                if (state.acceptElem(depth, 0, el, idx)
-                        && (authsToSmall == null || isMinimalPrefix(currBlock, idx + 1, authsToSmall, state.table, rel, shifted))) {
-                    findFirstBlocks(state, depth + 1, idx + 1, authsToSmall, rel, shifted, sink);
-                }
+            if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
+                continue;
+            }
+            if (state.acceptElem(depth, 0, el, idx)
+                    && (authsToSmall == null || isMinimalPrefix(currBlock, idx + 1, authsToSmall, state.table, rel, shifted))) {
+                findFirstBlocks(state, depth + 1, idx + 1, authsToSmall, rel, shifted, sink);
             }
         }
     }
 
     private static void searchFull(FullState state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
-        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[blockIdx];
         int rem = state.k - idx - 1;
-        boolean last = rem == 0;
         int start = currBlock[idx - 1] + 1;
-
-        int[] cand = state.cands[depth];
-        int len = 0;
-        for (int x = whiteList.nextSetBit(start); x >= 0; x = whiteList.nextSetBit(x + 1)) {
-            cand[len++] = x;
-        }
-        int limit = len - rem;
-        if (limit <= 0) {
-            return;
-        }
-
-        int[][] op = state.table.table();
-        int[] inv = state.table.inverses();
-        for (int i = 0; i < limit; i++) {
-            int el = cand[i];
-            if (last) {
+        if (rem == 0) {
+            boolean lastBlock = blockIdx + 1 == state.design.length;
+            for (int el = whiteList.nextSetBit(start); el >= 0; el = whiteList.nextSetBit(el + 1)) {
                 currBlock[idx] = el;
-                if (blockIdx + 1 == state.design.length) {
+                if (lastBlock) {
                     sink.accept(state.design);
                     continue;
                 }
@@ -667,13 +651,28 @@ public class BibdNonAbelianCliqueTest {
                 if (fst >= 0 && state.acceptElem(depth + 1, blockIdx + 1, fst, 1)) {
                     searchFull(state, depth + 2, 2, blockIdx + 1, sink);
                 }
-            } else {
-                if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
-                    continue;
-                }
-                if (state.acceptElem(depth, blockIdx, el, idx)) {
-                    searchFull(state, depth + 1, idx + 1, blockIdx, sink);
-                }
+            }
+            return;
+        }
+        int[] cand = state.cands[depth];
+        int len = 0;
+        for (int x = whiteList.nextSetBit(start); x >= 0; x = whiteList.nextSetBit(x + 1)) {
+            cand[len++] = x;
+        }
+        int limit = len - rem;
+        if (limit <= 0) {
+            return;
+        }
+        FixBS filter = state.filters[depth];
+        int[][] op = state.table.table();
+        int[] inv = state.table.inverses();
+        for (int i = 0; i < limit; i++) {
+            int el = cand[i];
+            if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
+                continue;
+            }
+            if (state.acceptElem(depth, blockIdx, el, idx)) {
+                searchFull(state, depth + 1, idx + 1, blockIdx, sink);
             }
         }
     }
