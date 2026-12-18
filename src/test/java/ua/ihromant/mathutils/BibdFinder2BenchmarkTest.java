@@ -50,6 +50,23 @@ public class BibdFinder2BenchmarkTest {
         runBenchmark(new BenchCase(new CyclicProduct(11, 11), 6, 20));
     }
 
+    private record GroupTables(int v, int[][] op, int[] inv, int[][] sqRoots) {
+        private static GroupTables of(Group table) {
+            int v = table.order();
+            int[][] op = new int[v][v];
+            int[] inv = new int[v];
+            int[][] sqRoots = new int[v][];
+            for (int i = 0; i < v; i++) {
+                inv[i] = table.inv(i);
+                sqRoots[i] = table.squareRoots(i);
+                for (int j = 0; j < v; j++) {
+                    op[i][j] = table.op(i, j);
+                }
+            }
+            return new GroupTables(v, op, inv, sqRoots);
+        }
+    }
+
     private void runBenchmark(BenchCase c) {
         Group group = c.group();
         int k = c.k();
@@ -57,18 +74,19 @@ public class BibdFinder2BenchmarkTest {
         int blocksNeeded = v / k / (k - 1);
         FixBS filter = baseFilter(group, k);
         Group table = group.asTable();
+        GroupTables gt = GroupTables.of(table);
         int[][] auths = group.auth();
 
         long t0 = System.nanoTime();
-        List<int[]> firstBlocks = findFirstBlocks(table, k, filter, auths);
+        List<int[]> firstBlocks = findFirstBlocks(gt, k, filter, auths);
         long t1 = System.nanoTime();
 
         List<int[][]> rawDesigns = Collections.synchronizedList(new ArrayList<>());
         firstBlocks.parallelStream().forEach(init -> {
             int[][] design = new int[blocksNeeded][k];
             System.arraycopy(init, 0, design[0], 0, k);
-            State initial = State.forDesign(table, filter, design, k, 1);
-            calcCycles(table, v, initial, st -> rawDesigns.add(st.curr.design));
+            State initial = State.forDesign(gt, filter, design, k, 1);
+            calcCycles(initial, 1, 2, 1, rawDesigns::add);
         });
         long t2 = System.nanoTime();
 
@@ -89,44 +107,49 @@ public class BibdFinder2BenchmarkTest {
         }
     }
 
-    private static List<int[]> findFirstBlocks(Group table, int k, FixBS filter, int[][] auths) {
+    private static List<int[]> findFirstBlocks(GroupTables gt, int k, FixBS filter, int[][] auths) {
         List<int[]> res = new ArrayList<>();
         int[] mapped = new int[k];
         int[] shifted = new int[k];
-        State initial = State.forDesign(table, filter, new int[1][k], k, 0);
-        if (isMinimalPrefix(initial.curr.curr(), 2, auths, table, mapped, shifted)) {
-            calcFirst(table, table.order(), initial, auths, mapped, shifted, res);
+        State initial = State.forDesign(gt, filter, new int[1][k], k, 0);
+        if (isMinimalPrefix(initial.design[0], 2, auths, gt, mapped, shifted)) {
+            calcFirst(initial, 1, 2, auths, mapped, shifted, res);
         }
         return res;
     }
 
-    private static void calcFirst(Group table, int v, State state, int[][] auths,
+    private static void calcFirst(State state, int depth, int idx, int[][] auths,
                                   int[] mapped, int[] shifted, List<int[]> out) {
-        FixBS whiteList = state.whiteList();
-        int nextIdx = state.curr.idx + 1;
-        for (int el = whiteList.nextSetBit(state.curr.lastVal()); el >= 0; el = whiteList.nextSetBit(el + 1)) {
-            State next = state.acceptElem(table, el, v, st -> {
-                int[] block = st.curr.design[0];
-                if (isMinimalPrefix(block, block.length, auths, table, mapped, shifted)) {
-                    out.add(block);
+        FixBS whiteList = state.whiteLists[depth];
+        int[] block = state.design[0];
+        boolean last = idx == state.k - 1;
+        for (int el = whiteList.nextSetBit(block[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+            if (last) {
+                block[idx] = el;
+                if (isMinimalPrefix(block, state.k, auths, state.gt, mapped, shifted)) {
+                    out.add(block.clone());
                 }
-            });
-            if (next != null && isMinimalPrefix(next.curr.curr(), nextIdx, auths, table, mapped, shifted)) {
-                calcFirst(table, v, next, auths, mapped, shifted, out);
+            } else {
+                state.acceptElem(depth, 0, el, idx);
+                if (isMinimalPrefix(block, idx + 1, auths, state.gt, mapped, shifted)) {
+                    calcFirst(state, depth + 1, idx + 1, auths, mapped, shifted, out);
+                }
             }
         }
     }
 
-    private static boolean isMinimalPrefix(int[] block, int len, int[][] auths, Group table,
+    private static boolean isMinimalPrefix(int[] block, int len, int[][] auths, GroupTables gt,
                                            int[] mapped, int[] shifted) {
+        int[][] op = gt.op;
+        int[] invArr = gt.inv;
         for (int[] auth : auths) {
             for (int i = 0; i < len; i++) {
                 mapped[i] = auth[block[i]];
             }
             for (int s = 0; s < len; s++) {
-                int inv = table.inv(mapped[s]);
+                int[] opInv = op[invArr[mapped[s]]];
                 for (int i = 0; i < len; i++) {
-                    int val = table.op(inv, mapped[i]);
+                    int val = opInv[mapped[i]];
                     int j = i;
                     while (j > 0 && shifted[j - 1] > val) {
                         shifted[j] = shifted[j - 1];
@@ -149,17 +172,117 @@ public class BibdFinder2BenchmarkTest {
         return true;
     }
 
-    private static boolean isCanonical(int[][] des, int[][] auths, Group gr) {
-        for (int[] auth : auths) {
-            int[][] mapped = Arrays.stream(des)
-                    .map(arr -> minimalTuple(arr, auth, gr))
-                    .toArray(int[][]::new);
-            Arrays.sort(mapped, Comparator.comparingInt(arr -> arr[1]));
-            if (bigger(des, mapped, des.length - 1)) {
-                return false;
+    private record State(GroupTables gt, int k, int[][] design, FixBS[] filters, FixBS[] whiteLists) {
+        private static State forDesign(GroupTables gt, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
+            int v = gt.v;
+            int maxDepth = baseDesign.length * k + 1;
+            FixBS[] filters = new FixBS[maxDepth];
+            FixBS[] whiteLists = new FixBS[maxDepth];
+            for (int i = 0; i < maxDepth; i++) {
+                filters[i] = new FixBS(v);
+                whiteLists[i] = new FixBS(v);
+            }
+            filters[0].copyFrom(baseFilter);
+            int[][] op = gt.op;
+            int[] inv = gt.inv;
+            for (int bi = 0; bi < blockIdx; bi++) {
+                int[] block = baseDesign[bi];
+                for (int i = 0; i < k; i++) {
+                    int f = block[i];
+                    for (int j = i + 1; j < k; j++) {
+                        int s = block[j];
+                        filters[0].set(op[f][inv[s]]);
+                        filters[0].set(op[s][inv[f]]);
+                    }
+                }
+            }
+            whiteLists[0].copyFrom(filters[0]);
+            whiteLists[0].flip(1, v);
+            State state = new State(gt, k, baseDesign, filters, whiteLists);
+            int fst = whiteLists[0].nextSetBit(1);
+            state.acceptElem(0, blockIdx, fst, 1);
+            return state;
+        }
+
+        private void acceptElem(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
+            block[idx] = el;
+            FixBS newFilter = filters[depth + 1];
+            FixBS newWhiteList = whiteLists[depth + 1];
+            newFilter.copyFrom(filters[depth]);
+            newWhiteList.copyFrom(whiteLists[depth]);
+            int[][] op = gt.op;
+            int[] inv = gt.inv;
+            int[][] sqRoots = gt.sqRoots;
+            int invEl = inv[el];
+            int[] opEl = op[el];
+            for (int i = 0; i < idx; i++) {
+                int val = block[i];
+                int diff = opEl[inv[val]];
+                int outDiff = op[val][invEl];
+                newFilter.set(diff);
+                newFilter.set(outDiff);
+                int[] opVal = op[val];
+                for (int rt : sqRoots[diff]) {
+                    newWhiteList.clear(opVal[rt]);
+                }
+                for (int rt : sqRoots[outDiff]) {
+                    newWhiteList.clear(opEl[rt]);
+                }
+                for (int j = 0; j < idx; j++) {
+                    int[] opNv = op[block[j]];
+                    newWhiteList.clear(opNv[diff]);
+                    newWhiteList.clear(opNv[outDiff]);
+                }
+            }
+            for (int diff = newFilter.nextSetBit(0); diff >= 0; diff = newFilter.nextSetBit(diff + 1)) {
+                newWhiteList.clear(opEl[diff]);
             }
         }
-        return true;
+
+        private void acceptLast(int depth, int blockIdx, int el, int idx) {
+            int[] block = design[blockIdx];
+            FixBS newFilter = filters[depth + 1];
+            newFilter.copyFrom(filters[depth]);
+            int[][] op = gt.op;
+            int[] inv = gt.inv;
+            int invEl = inv[el];
+            int[] opEl = op[el];
+            for (int i = 0; i < idx; i++) {
+                int val = block[i];
+                newFilter.set(opEl[inv[val]]);
+                newFilter.set(op[val][invEl]);
+            }
+            FixBS nextWhiteList = whiteLists[depth + 1];
+            nextWhiteList.copyFrom(newFilter);
+            nextWhiteList.flip(1, gt.v);
+        }
+    }
+
+    private static void calcCycles(State state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
+        FixBS whiteList = state.whiteLists[depth];
+        int[] currBlock = state.design[blockIdx];
+        boolean last = idx == state.k - 1;
+        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+            if (last) {
+                currBlock[idx] = el;
+                if (blockIdx + 1 == state.design.length) {
+                    int[][] copy = new int[state.design.length][];
+                    for (int i = 0; i < copy.length; i++) {
+                        copy[i] = state.design[i].clone();
+                    }
+                    sink.accept(copy);
+                    continue;
+                }
+                state.acceptLast(depth, blockIdx, el, idx);
+                int fst = state.whiteLists[depth + 1].nextSetBit(1);
+                state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
+                calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
+            } else {
+                state.acceptElem(depth, blockIdx, el, idx);
+                calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
+            }
+        }
     }
 
     private static boolean bigger(int[][] design, int[][] candidate, int blockIdx) {
@@ -201,124 +324,17 @@ public class BibdFinder2BenchmarkTest {
         return min.toArray();
     }
 
-    // --- Baseline search methods copied verbatim from BibdFinder2CyclicTest ---
-
-    private record Design(int[][] design, int idx, int blockIdx) {
-
-        private Design simpleAdd(int el) {
-            int[][] cloned = design.clone();
-            int[] last = cloned[blockIdx].clone();
-            last[idx] = el;
-            cloned[blockIdx] = last;
-            return new Design(cloned, idx + 1, blockIdx);
-        }
-
-        private int[] curr() {
-            return design[blockIdx];
-        }
-
-        private boolean tupleFinished() {
-            return idx == design[blockIdx].length;
-        }
-
-        private boolean lastBlock() {
-            return blockIdx + 1 == design.length;
-        }
-
-        private int lastVal() {
-            return design[blockIdx][idx - 1];
-        }
-
-        @Override
-        public String toString() {
-            return "(" + Arrays.deepToString(design) + ", " + idx + ", " + blockIdx + ")";
-        }
-    }
-
-    private record State(Design curr, FixBS filter, FixBS whiteList) {
-        private static State forDesign(Group group, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
-            int v = group.order();
-            int[][] nextDesign = baseDesign.clone();
-            nextDesign[blockIdx] = new int[k];
-            FixBS filter = baseFilter.copy();
-            for (int bi = 0; bi < blockIdx; bi++) {
-                int[] block = baseDesign[bi];
-                for (int i = 0; i < k; i++) {
-                    int f = block[i];
-                    for (int j = i + 1; j < k; j++) {
-                        int s = block[j];
-                        filter.set(group.op(f, group.inv(s)));
-                        filter.set(group.op(s, group.inv(f)));
-                    }
-                }
-            }
-            FixBS whiteList = filter.copy();
-            whiteList.flip(1, v);
-            Design curr = new Design(nextDesign, 1, blockIdx);
-            State state = new State(curr, filter, whiteList);
-            return state.acceptElem(group, whiteList.nextSetBit(0), v, st -> {});
-        }
-
-        private State acceptElem(Group group, int el, int v, Consumer<State> cons) {
-            Design nextCurr = curr.simpleAdd(el);
-            boolean tupleFinished = nextCurr.tupleFinished();
-            FixBS newFilter = filter.copy();
-            FixBS newWhiteList = whiteList.copy();
-            int[] nextTuple = nextCurr.curr();
-            int idx = curr.idx;
-            int invEl = group.inv(el);
-            for (int i = 0; i < idx; i++) {
-                int val = nextTuple[i];
-                int diff = group.op(el, group.inv(val));
-                int outDiff = group.op(val, invEl);
-                newFilter.set(diff);
-                newFilter.set(outDiff);
-                if (tupleFinished) {
-                    continue;
-                }
-                for (int rt : group.squareRoots(diff)) {
-                    newWhiteList.clear(group.op(val, rt));
-                }
-                for (int rt : group.squareRoots(outDiff)) {
-                    newWhiteList.clear(group.op(el, rt));
-                }
-                for (int j = 0; j <= idx; j++) {
-                    int nv = nextTuple[j];
-                    newWhiteList.clear(group.op(nv, diff));
-                    newWhiteList.clear(group.op(nv, outDiff));
-                }
-            }
-            State result = new State(nextCurr, newFilter, newWhiteList);
-            if (tupleFinished) {
-                if (nextCurr.lastBlock()) {
-                    cons.accept(result);
-                    return null;
-                }
-                result = result.initiateNextTuple(newFilter, v)
-                        .acceptElem(group, newFilter.nextClearBit(1), v, st -> {});
-            } else {
-                for (int diff = newFilter.nextSetBit(0); diff >= 0; diff = newFilter.nextSetBit(diff + 1)) {
-                    newWhiteList.clear(group.op(el, diff));
-                }
-            }
-            return result;
-        }
-
-        private State initiateNextTuple(FixBS filter, int v) {
-            FixBS nextWhiteList = filter.copy();
-            nextWhiteList.flip(1, v);
-            return new State(new Design(curr.design, 1, curr.blockIdx + 1), filter, nextWhiteList);
-        }
-    }
-
-    private static void calcCycles(Group group, int v, State state, Consumer<State> sink) {
-        FixBS whiteList = state.whiteList();
-        for (int idx = whiteList.nextSetBit(state.curr.lastVal()); idx >= 0; idx = whiteList.nextSetBit(idx + 1)) {
-            State next = state.acceptElem(group, idx, v, sink);
-            if (next != null) {
-                calcCycles(group, v, next, sink);
+    private static boolean isCanonical(int[][] des, int[][] auths, Group gr) {
+        for (int[] auth : auths) {
+            int[][] mapped = Arrays.stream(des)
+                    .map(arr -> minimalTuple(arr, auth, gr))
+                    .toArray(int[][]::new);
+            Arrays.sort(mapped, Comparator.comparingInt(arr -> arr[1]));
+            if (bigger(des, mapped, des.length - 1)) {
+                return false;
             }
         }
+        return true;
     }
 
     private static FixBS baseFilter(Group gr, int k) {
