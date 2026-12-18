@@ -192,13 +192,20 @@ public class BibdNonAbelianCliqueTest {
             if (firstState == null) {
                 return;
             }
-            findFirstBlocks(firstState, 1, 2, ic.stab, block -> {
-                if (bn == 1) {
-                    emitIfCanonical(table, lst, new int[][]{block}, ic.stab, trivial, cons);
-                } else {
-                    tasks.add(new FirstBlockTask(ic, ftr, bn, block.clone()));
-                }
-            });
+            int[][][] authsToSmall = ic.stab.length > 1
+                    ? buildAuthsToSmall(ic.stab, ord, firstState.design[0][1])
+                    : null;
+            int[] rel = authsToSmall != null ? new int[k] : null;
+            int[] shifted = authsToSmall != null ? new int[k] : null;
+            if (authsToSmall == null || isMinimalPrefix(firstState.design[0], 2, authsToSmall, table, rel, shifted)) {
+                findFirstBlocks(firstState, 1, 2, authsToSmall, rel, shifted, block -> {
+                    if (bn == 1) {
+                        emitIfCanonical(table, lst, new int[][]{block}, ic.stab, trivial, cons);
+                    } else {
+                        tasks.add(new FirstBlockTask(ic, ftr, bn, block.clone()));
+                    }
+                });
+            }
         });
         long t2 = System.nanoTime();
         tasks.stream().parallel().forEach(task -> {
@@ -519,8 +526,76 @@ public class BibdNonAbelianCliqueTest {
         return true;
     }
 
+    private static int[][][] buildAuthsToSmall(int[][] auths, int v, int b1) {
+        int[] counts = new int[v];
+        for (int[] auth : auths) {
+            for (int d = 1; d < v; d++) {
+                if (auth[d] <= b1) {
+                    counts[d]++;
+                }
+            }
+        }
+        int[][][] res = new int[v][][];
+        for (int d = 1; d < v; d++) {
+            res[d] = new int[counts[d]][];
+            counts[d] = 0;
+        }
+        for (int[] auth : auths) {
+            for (int d = 1; d < v; d++) {
+                if (auth[d] <= b1) {
+                    res[d][counts[d]++] = auth;
+                }
+            }
+        }
+        return res;
+    }
+
+    private static boolean isMinimalPrefix(int[] block, int len, int[][][] authsToSmall, TableGroup table,
+                                           int[] rel, int[] shifted) {
+        int[][] op = table.table();
+        int[] invArr = table.inverses();
+        int b1 = block[1];
+        for (int s = 0; s < len; s++) {
+            int[] opInvS = op[invArr[block[s]]];
+            for (int m = 0; m < len; m++) {
+                rel[m] = opInvS[block[m]];
+            }
+            for (int i = 0; i < len; i++) {
+                if (i == s) {
+                    continue;
+                }
+                int d = rel[i];
+                for (int[] auth : authsToSmall[d]) {
+                    if (auth[d] < b1) {
+                        return false;
+                    }
+                    for (int m = 0; m < len; m++) {
+                        int val = auth[rel[m]];
+                        int j = m;
+                        while (j > 0 && shifted[j - 1] > val) {
+                            shifted[j] = shifted[j - 1];
+                            j--;
+                        }
+                        shifted[j] = val;
+                    }
+                    for (int t = 1; t < len; t++) {
+                        int sv = shifted[t];
+                        int bv = block[t];
+                        if (sv != bv) {
+                            if (sv < bv) {
+                                return false;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private static void findFirstBlocks(FullState state, int depth, int idx,
-                                        int[][] cliqueStab, Consumer<int[]> sink) {
+                                        int[][][] authsToSmall, int[] rel, int[] shifted, Consumer<int[]> sink) {
         FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[0];
@@ -544,19 +619,16 @@ public class BibdNonAbelianCliqueTest {
             int el = cand[i];
             if (last) {
                 currBlock[idx] = el;
-                if (cliqueStab.length > 1) {
-                    FixBS[] single = new FixBS[]{FixBS.of(state.table.order(), currBlock)};
-                    if (Arrays.stream(cliqueStab).anyMatch(auth -> bigger(single, auth, state.table))) {
-                        continue;
-                    }
+                if (authsToSmall == null || isMinimalPrefix(currBlock, state.k, authsToSmall, state.table, rel, shifted)) {
+                    sink.accept(currBlock);
                 }
-                sink.accept(currBlock);
             } else {
                 if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
                     continue;
                 }
-                if (state.acceptElem(depth, 0, el, idx)) {
-                    findFirstBlocks(state, depth + 1, idx + 1, cliqueStab, sink);
+                if (state.acceptElem(depth, 0, el, idx)
+                        && (authsToSmall == null || isMinimalPrefix(currBlock, idx + 1, authsToSmall, state.table, rel, shifted))) {
+                    findFirstBlocks(state, depth + 1, idx + 1, authsToSmall, rel, shifted, sink);
                 }
             }
         }
