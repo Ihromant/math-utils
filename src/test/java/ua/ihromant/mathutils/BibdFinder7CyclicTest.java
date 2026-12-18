@@ -189,7 +189,7 @@ public class BibdFinder7CyclicTest {
             }
             StabState[] suitable = Arrays.stream(stabilized).filter(st -> !st.filter.intersects(sh.filter)).toArray(StabState[]::new);
             if (suitable.length == 0) {
-                return;
+                continue;
             }
             int sc = shortCard;
             IntStream.range(0, suitable.length).parallel().forEach(idx -> {
