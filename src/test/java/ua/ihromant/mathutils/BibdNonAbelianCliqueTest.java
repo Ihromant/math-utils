@@ -253,28 +253,38 @@ public class BibdNonAbelianCliqueTest {
 
     private static int[] cliqueStabilizer(int[] clique, int[] stabAuthIdx, int[][] authOnStab) {
         int len = clique.length;
+        int c0 = clique[0];
         int[] mapped = new int[len];
         int[] stab = new int[stabAuthIdx.length];
         int cnt = 0;
+        outer:
         for (int a : stabAuthIdx) {
             int[] perm = authOnStab[a];
+            boolean hitsC0 = false;
             for (int i = 0; i < len; i++) {
-                mapped[i] = perm[clique[i]];
+                int v = perm[clique[i]];
+                if (v < c0) {
+                    return null;
+                }
+                if (v == c0) {
+                    hitsC0 = true;
+                }
+                mapped[i] = v;
+            }
+            if (!hitsC0) {
+                continue;
             }
             Arrays.sort(mapped);
-            int cmp = 0;
-            for (int i = 0; i < len; i++) {
-                cmp = Integer.compare(mapped[i], clique[i]);
-                if (cmp != 0) {
-                    break;
+            for (int i = 1; i < len; i++) {
+                int cmp = Integer.compare(mapped[i], clique[i]);
+                if (cmp < 0) {
+                    return null;
+                }
+                if (cmp > 0) {
+                    continue outer;
                 }
             }
-            if (cmp < 0) {
-                return null;
-            }
-            if (cmp == 0) {
-                stab[cnt++] = a;
-            }
+            stab[cnt++] = a;
         }
         return Arrays.copyOf(stab, cnt);
     }
