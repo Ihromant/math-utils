@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import ua.ihromant.mathutils.group.CyclicProduct;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.SubGroup;
+import ua.ihromant.mathutils.group.TableGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.util.ArrayList;
@@ -64,8 +65,7 @@ public class BibdFinder2BenchmarkTest {
     private void runSampleBenchmark(Group group, int k, int sampleSize) {
         int v = group.order();
         int blocksNeeded = v / k / (k - 1);
-        Group table = group.asTable();
-        GroupTables gt = GroupTables.of(table, k);
+        TableGroup table = group.asTable();
         int[][] auths = group.auth();
         List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, auths);
 
@@ -73,7 +73,7 @@ public class BibdFinder2BenchmarkTest {
         long t0 = System.nanoTime();
         List<Task> allTasks = new ArrayList<>();
         for (ShortBlockOrbit orbit : orbits) {
-            for (int[] init : findFirstBlocks(gt, k, orbit.filter(), orbit.stabAuths())) {
+            for (int[] init : findFirstBlocks(table, k, orbit.filter(), orbit.stabAuths())) {
                 allTasks.add(new Task(orbit.filter(), init));
             }
         }
@@ -89,7 +89,7 @@ public class BibdFinder2BenchmarkTest {
         sample.parallelStream().forEach(task -> {
             int[][] design = new int[blocksNeeded][k];
             System.arraycopy(task.init(), 0, design[0], 0, k);
-            State initial = State.forDesign(gt, task.filter(), design, k, 1);
+            State initial = State.forDesign(table, task.filter(), design, k, 1);
             calcCycles(initial, 1, 2, 1, rawDesigns::add);
         });
         long t2 = System.nanoTime();
@@ -115,7 +115,7 @@ public class BibdFinder2BenchmarkTest {
         return sb;
     }
 
-    private static List<int[][]> collectCanonicalMirrors(int[][] bDes, int[][] auths, Group table, GroupTables gt) {
+    private static List<int[][]> collectCanonicalMirrors(int[][] bDes, int[][] auths, TableGroup table) {
         int n = bDes.length;
         int pow = 1 << (n - 1);
         List<int[][]> out = new ArrayList<>();
@@ -123,7 +123,7 @@ public class BibdFinder2BenchmarkTest {
             int[][] des = new int[n][];
             des[0] = bDes[0];
             for (int j = 1; j < n; j++) {
-                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], gt);
+                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], table);
             }
             if (isCanonical(des, auths, table)) {
                 out.add(des);
@@ -153,38 +153,28 @@ public class BibdFinder2BenchmarkTest {
         runBenchmark(new BenchCase(new CyclicProduct(5, 5, 7), 7, 3));
     }
 
-    private record GroupTables(int v, int[][] op, int[] inv, int[][] sqRoots, FixBS[][] mirrorMask) {
-        private static GroupTables of(Group table, int k) {
-            if (!table.isCommutative()) {
-                throw new IllegalArgumentException("Group must be commutative: " + table.name());
-            }
-            int v = table.order();
-            int rest = v % (k * (k - 1));
-            if (rest != 1 && rest != k && rest != k - 1) {
-                throw new IllegalArgumentException("Unsupported residue v mod k(k-1) = " + rest
-                        + " for " + table.name() + ", k=" + k);
-            }
-            int[][] op = new int[v][v];
-            int[] inv = new int[v];
-            int[][] sqRoots = new int[v][];
-            for (int i = 0; i < v; i++) {
-                inv[i] = table.inv(i);
-                sqRoots[i] = table.squareRoots(i);
-                for (int j = 0; j < v; j++) {
-                    op[i][j] = table.op(i, j);
-                }
-            }
-            FixBS[][] mirrorMask = new FixBS[v][v];
-            for (int b1 = 1; b1 < v; b1++) {
-                FixBS acc = new FixBS(v);
-                int[] opB1 = op[b1];
-                for (int el = b1 + 1; el < v; el++) {
-                    mirrorMask[b1][el] = acc.copy();
-                    acc.set(opB1[inv[el]]);
-                }
-            }
-            return new GroupTables(v, op, inv, sqRoots, mirrorMask);
+    private static FixBS[][] buildMirrorMask(TableGroup table, int k) {
+        if (!table.isCommutative()) {
+            throw new IllegalArgumentException("Group must be commutative: " + table.name());
         }
+        int v = table.order();
+        int rest = v % (k * (k - 1));
+        if (rest != 1 && rest != k && rest != k - 1) {
+            throw new IllegalArgumentException("Unsupported residue v mod k(k-1) = " + rest
+                    + " for " + table.name() + ", k=" + k);
+        }
+        int[][] op = table.table();
+        int[] inv = table.inverses();
+        FixBS[][] mirrorMask = new FixBS[v][v];
+        for (int b1 = 1; b1 < v; b1++) {
+            FixBS acc = new FixBS(v);
+            int[] opB1 = op[b1];
+            for (int el = b1 + 1; el < v; el++) {
+                mirrorMask[b1][el] = acc.copy();
+                acc.set(opB1[inv[el]]);
+            }
+        }
+        return mirrorMask;
     }
 
     private record ShortBlockOrbit(FixBS filter, int[][] stabAuths) {}
@@ -229,8 +219,7 @@ public class BibdFinder2BenchmarkTest {
         int v = group.order();
         int blocksNeeded = v / k / (k - 1);
         int rest = v % (k * (k - 1));
-        Group table = group.asTable();
-        GroupTables gt = GroupTables.of(table, k);
+        TableGroup table = group.asTable();
         int[][] auths = group.auth();
         List<ShortBlockOrbit> orbits = shortBlockOrbits(table, k, auths);
 
@@ -244,20 +233,20 @@ public class BibdFinder2BenchmarkTest {
 
         for (ShortBlockOrbit orbit : orbits) {
             long t0 = System.nanoTime();
-            List<int[]> firstBlocks = findFirstBlocks(gt, k, orbit.filter(), orbit.stabAuths());
+            List<int[]> firstBlocks = findFirstBlocks(table, k, orbit.filter(), orbit.stabAuths());
             long t1 = System.nanoTime();
 
             List<int[][]> rawDesigns = Collections.synchronizedList(new ArrayList<>());
             firstBlocks.parallelStream().forEach(init -> {
                 int[][] design = new int[blocksNeeded][k];
                 System.arraycopy(init, 0, design[0], 0, k);
-                State initial = State.forDesign(gt, orbit.filter(), design, k, 1);
+                State initial = State.forDesign(table, orbit.filter(), design, k, 1);
                 calcCycles(initial, 1, 2, 1, rawDesigns::add);
             });
             long t2 = System.nanoTime();
 
             List<int[][]> orbitCanonical = rawDesigns.parallelStream()
-                    .flatMap(des -> collectCanonicalMirrors(des, orbit.stabAuths(), table, gt).stream())
+                    .flatMap(des -> collectCanonicalMirrors(des, orbit.stabAuths(), table).stream())
                     .toList();
             long t3 = System.nanoTime();
 
@@ -300,13 +289,13 @@ public class BibdFinder2BenchmarkTest {
         }
     }
 
-    private static List<int[]> findFirstBlocks(GroupTables gt, int k, FixBS filter, int[][] auths) {
+    private static List<int[]> findFirstBlocks(TableGroup table, int k, FixBS filter, int[][] auths) {
         List<int[]> res = new ArrayList<>();
-        State initial = State.forDesign(gt, filter, new int[1][k], k, 0);
-        int[][][] authsToSmall = buildAuthsToSmall(auths, gt.v, initial.design[0][1]);
+        State initial = State.forDesign(table, filter, new int[1][k], k, 0);
+        int[][][] authsToSmall = buildAuthsToSmall(auths, table.order(), initial.design[0][1]);
         int[] rel = new int[k];
         int[] shifted = new int[k];
-        if (isMinimalPrefix(initial.design[0], 2, authsToSmall, gt, rel, shifted)) {
+        if (isMinimalPrefix(initial.design[0], 2, authsToSmall, table, rel, shifted)) {
             calcFirst(initial, 1, 2, authsToSmall, rel, shifted, res);
         }
         return res;
@@ -344,9 +333,9 @@ public class BibdFinder2BenchmarkTest {
         int rem = state.k - idx - 1;
         boolean last = rem == 0;
         int start = block[idx - 1] + 1;
-        int maxEl = state.gt.v;
+        int maxEl = state.table.order();
         if (!last) {
-            int top = state.gt.v - 1;
+            int top = state.table.order() - 1;
             for (int r = 0; r < rem && top >= start; r++) {
                 top = whiteList.previousSetBit(top) - 1;
             }
@@ -355,15 +344,15 @@ public class BibdFinder2BenchmarkTest {
             }
             maxEl = top + 1;
         }
-        int[][] op = state.gt.op;
-        int[] inv = state.gt.inv;
+        int[][] op = state.table.table();
+        int[] inv = state.table.inverses();
         for (int el = whiteList.nextSetBit(start); el >= 0 && el < maxEl; el = whiteList.nextSetBit(el + 1)) {
             if (idx == 2 && op[block[1]][inv[el]] <= el) {
                 continue;
             }
             if (last) {
                 block[idx] = el;
-                if (isMinimalPrefix(block, state.k, authsToSmall, state.gt, rel, shifted)) {
+                if (isMinimalPrefix(block, state.k, authsToSmall, state.table, rel, shifted)) {
                     out.add(block.clone());
                 }
             } else {
@@ -371,17 +360,17 @@ public class BibdFinder2BenchmarkTest {
                     continue;
                 }
                 if (state.acceptElem(depth, 0, el, idx)
-                        && isMinimalPrefix(block, idx + 1, authsToSmall, state.gt, rel, shifted)) {
+                        && isMinimalPrefix(block, idx + 1, authsToSmall, state.table, rel, shifted)) {
                     calcFirst(state, depth + 1, idx + 1, authsToSmall, rel, shifted, out);
                 }
             }
         }
     }
 
-    private static boolean isMinimalPrefix(int[] block, int len, int[][][] authsToSmall, GroupTables gt,
+    private static boolean isMinimalPrefix(int[] block, int len, int[][][] authsToSmall, TableGroup table,
                                            int[] rel, int[] shifted) {
-        int[][] op = gt.op;
-        int[] invArr = gt.inv;
+        int[][] op = table.table();
+        int[] invArr = table.inverses();
         int b1 = block[1];
         for (int s = 0; s < len; s++) {
             int[] opInvS = op[invArr[block[s]]];
@@ -422,9 +411,9 @@ public class BibdFinder2BenchmarkTest {
         return true;
     }
 
-    private record State(GroupTables gt, int k, int[][] design, FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
-        private static State forDesign(GroupTables gt, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
-            int v = gt.v;
+    private record State(TableGroup table, FixBS[][] mirrorMask, int k, int[][] design, FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
+        private static State forDesign(TableGroup table, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
+            int v = table.order();
             int maxDepth = baseDesign.length * k + 1;
             FixBS[] filters = new FixBS[maxDepth];
             FixBS[] whiteLists = new FixBS[maxDepth];
@@ -434,8 +423,8 @@ public class BibdFinder2BenchmarkTest {
                 whiteLists[i] = new FixBS(v);
             }
             filters[0].copyFrom(baseFilter);
-            int[][] op = gt.op;
-            int[] inv = gt.inv;
+            int[][] op = table.table();
+            int[] inv = table.inverses();
             for (int bi = 0; bi < blockIdx; bi++) {
                 int[] block = baseDesign[bi];
                 for (int i = 0; i < k; i++) {
@@ -449,7 +438,7 @@ public class BibdFinder2BenchmarkTest {
             }
             whiteLists[0].copyFrom(filters[0]);
             whiteLists[0].flip(1, v);
-            State state = new State(gt, k, baseDesign, filters, whiteLists, cands);
+            State state = new State(table, buildMirrorMask(table, k), k, baseDesign, filters, whiteLists, cands);
             int fst = whiteLists[0].nextSetBit(1);
             state.acceptElem(0, blockIdx, fst, 1);
             return state;
@@ -462,9 +451,9 @@ public class BibdFinder2BenchmarkTest {
             FixBS newWhiteList = whiteLists[depth + 1];
             newFilter.copyFrom(filters[depth]);
             newWhiteList.copyFrom(whiteLists[depth]);
-            int[][] op = gt.op;
-            int[] inv = gt.inv;
-            int[][] sqRoots = gt.sqRoots;
+            int[][] op = table.table();
+            int[] inv = table.inverses();
+            int[][] sqRoots = table.squareRoots();
             int invEl = inv[el];
             int[] opEl = op[el];
             for (int i = 0; i < idx; i++) {
@@ -487,7 +476,7 @@ public class BibdFinder2BenchmarkTest {
                 }
             }
             if (idx == 2) {
-                newWhiteList.andNot(gt.mirrorMask[block[1]][el]);
+                newWhiteList.andNot(mirrorMask[block[1]][el]);
             }
             int[] opInvEl = op[invEl];
             int survived = 0;
@@ -505,8 +494,8 @@ public class BibdFinder2BenchmarkTest {
             int[] block = design[blockIdx];
             FixBS newFilter = filters[depth + 1];
             newFilter.copyFrom(filters[depth]);
-            int[][] op = gt.op;
-            int[] inv = gt.inv;
+            int[][] op = table.table();
+            int[] inv = table.inverses();
             int invEl = inv[el];
             int[] opEl = op[el];
             for (int i = 0; i < idx; i++) {
@@ -516,7 +505,7 @@ public class BibdFinder2BenchmarkTest {
             }
             FixBS nextWhiteList = whiteLists[depth + 1];
             nextWhiteList.copyFrom(newFilter);
-            nextWhiteList.flip(1, gt.v);
+            nextWhiteList.flip(1, table.order());
         }
     }
 
@@ -576,13 +565,12 @@ public class BibdFinder2BenchmarkTest {
             return;
         }
 
-        GroupTables gt = state.gt;
-        int[][] op = gt.op;
-        int[] inv = gt.inv;
+        int[][] op = state.table.table();
+        int[] inv = state.table.inverses();
         boolean mirrorCheck = idx == 2;
         int b1 = currBlock[1];
         int[] opB1 = mirrorCheck ? op[b1] : null;
-        FixBS[] b1Mirrors = mirrorCheck ? gt.mirrorMask[b1] : null;
+        FixBS[] b1Mirrors = mirrorCheck ? state.mirrorMask[b1] : null;
 
         for (int i = 0; i < limit; i++) {
             int el = cand[i];
@@ -619,7 +607,7 @@ public class BibdFinder2BenchmarkTest {
         }
     }
 
-    private static long countCanonicalMirrors(int[][] bDes, int[][] auths, Group table, GroupTables gt) {
+    private static long countCanonicalMirrors(int[][] bDes, int[][] auths, TableGroup table) {
         int n = bDes.length;
         int pow = 1 << (n - 1);
         long count = 0;
@@ -627,7 +615,7 @@ public class BibdFinder2BenchmarkTest {
             int[][] des = new int[n][];
             des[0] = bDes[0];
             for (int j = 1; j < n; j++) {
-                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], gt);
+                des[j] = (mask & (1 << (j - 1))) == 0 ? bDes[j] : mirrorBlock(bDes[j], table);
             }
             if (isCanonical(des, auths, table)) {
                 count++;
@@ -636,14 +624,14 @@ public class BibdFinder2BenchmarkTest {
         return count;
     }
 
-    private static int[] mirrorBlock(int[] base, GroupTables gt) {
+    private static int[] mirrorBlock(int[] base, TableGroup table) {
         int k = base.length;
         int[] res = new int[k];
         int b1 = base[1];
         res[0] = 0;
         res[1] = b1;
-        int[] opB1 = gt.op[b1];
-        int[] inv = gt.inv;
+        int[] opB1 = table.table()[b1];
+        int[] inv = table.inverses();
         for (int i = 2; i < k; i++) {
             res[i] = opB1[inv[base[i]]];
         }

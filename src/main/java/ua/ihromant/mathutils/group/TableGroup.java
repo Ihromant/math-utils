@@ -138,4 +138,12 @@ public class TableGroup implements Group {
         }
         return cachedConjSubGroups;
     }
+
+    public int[] inverses() {
+        return inverses;
+    }
+
+    public int[][] squareRoots() {
+        return squareRoots;
+    }
 }
