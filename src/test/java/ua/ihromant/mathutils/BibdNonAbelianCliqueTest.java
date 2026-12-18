@@ -396,6 +396,7 @@ public class BibdNonAbelianCliqueTest {
     private static StabState[] getStabilizedAlt(int k, Group table) {
         List<SubGroup> sgs = table.subGroups();
         int ord = table.order();
+        int[] trivial = IntStream.range(0, ord).toArray();
         int[] suitable = IntStream.rangeClosed(2, k).filter(i -> k % i == 0 && ord % i == 0).toArray();
         List<StabState> states = new ArrayList<>();
         for (int sOrd : suitable) {
@@ -416,7 +417,8 @@ public class BibdNonAbelianCliqueTest {
                             filter.set(table.op(table.inv(j), i));
                         }
                     }
-                    if (filter.cardinality() == k * (k - 1) / sOrd) {
+                    if (filter.cardinality() == k * (k - 1) / sOrd
+                            && block.equals(minimalTuple(block, trivial, table))) {
                         states.add(StabState.fromBlock(table, k, block));
                     }
                 });
