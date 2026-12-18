@@ -130,8 +130,8 @@ public class BibdFinder2BenchmarkTest {
                     out.add(block.clone());
                 }
             } else {
-                state.acceptElem(depth, 0, el, idx);
-                if (isMinimalPrefix(block, idx + 1, auths, state.gt, mapped, shifted)) {
+                if (state.acceptElem(depth, 0, el, idx)
+                        && isMinimalPrefix(block, idx + 1, auths, state.gt, mapped, shifted)) {
                     calcFirst(state, depth + 1, idx + 1, auths, mapped, shifted, out);
                 }
             }
@@ -204,7 +204,7 @@ public class BibdFinder2BenchmarkTest {
             return state;
         }
 
-        private void acceptElem(int depth, int blockIdx, int el, int idx) {
+        private boolean acceptElem(int depth, int blockIdx, int el, int idx) {
             int[] block = design[blockIdx];
             block[idx] = el;
             FixBS newFilter = filters[depth + 1];
@@ -235,9 +235,16 @@ public class BibdFinder2BenchmarkTest {
                     newWhiteList.clear(opNv[outDiff]);
                 }
             }
-            for (int diff = newFilter.nextSetBit(0); diff >= 0; diff = newFilter.nextSetBit(diff + 1)) {
-                newWhiteList.clear(opEl[diff]);
+            int[] opInvEl = op[invEl];
+            int survived = 0;
+            for (int x = newWhiteList.nextSetBit(el + 1); x >= 0; x = newWhiteList.nextSetBit(x + 1)) {
+                if (newFilter.get(opInvEl[x])) {
+                    newWhiteList.clear(x);
+                } else {
+                    survived++;
+                }
             }
+            return survived >= k - idx - 1;
         }
 
         private void acceptLast(int depth, int blockIdx, int el, int idx) {
@@ -276,11 +283,13 @@ public class BibdFinder2BenchmarkTest {
                 }
                 state.acceptLast(depth, blockIdx, el, idx);
                 int fst = state.whiteLists[depth + 1].nextSetBit(1);
-                state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
-                calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
+                if (state.acceptElem(depth + 1, blockIdx + 1, fst, 1)) {
+                    calcCycles(state, depth + 2, 2, blockIdx + 1, sink);
+                }
             } else {
-                state.acceptElem(depth, blockIdx, el, idx);
-                calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
+                if (state.acceptElem(depth, blockIdx, el, idx)) {
+                    calcCycles(state, depth + 1, idx + 1, blockIdx, sink);
+                }
             }
         }
     }
