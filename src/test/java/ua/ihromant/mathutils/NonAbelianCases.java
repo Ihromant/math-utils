@@ -26,24 +26,35 @@ public final class NonAbelianCases {
     }
 
     public static final List<Case> FAST = List.of(
-            new Case(8, 4, 3, 1, 1, 1),      // Q8, v=9, k=3
-            new Case(24, 3, 3, 1, 7, 7),     // SL(2,3), v=25, k=3
-            new Case(24, 10, 4, 1, 1, 1),    // C3 x D8, v=25, k=4
-            new Case(24, 12, 4, 1, 2, 1),    // S4, v=25, k=4
-            new Case(27, 3, 4, 1, 2, 2),     // (C3 x C3) : C3, v=28, k=4
-            new Case(39, 1, 4, 1, 28, -1),   // C13 : C3, v=40, k=4
-            new Case(24, 3, 5, 1, 1, 1)      // SL(2,3), v=25, k=5
+            new Case(8, 4, 3, 1, 1, 1),        // Q8, v=9, k=3
+            new Case(24, 3, 3, 1, 7, 7),       // SL(2,3), v=25, k=3
+            new Case(24, 10, 4, 1, 1, 1),      // C3 x D8, v=25, k=4
+            new Case(24, 12, 4, 1, 2, 1),      // S4, v=25, k=4
+            new Case(27, 3, 4, 1, 2, 2),       // (C3 x C3) : C3, v=28, k=4
+            new Case(39, 1, 4, 1, 28, 28),     // C13 : C3, v=40, k=4
+            new Case(24, 3, 5, 1, 1, 1)        // SL(2,3), v=25, k=5
     );
 
     public static final List<Case> MEDIUM = List.of(
-            new Case(64, 3, 5, 1, 16, 16),   // C8 : C8, v=65, k=5
-            new Case(64, 7, 5, 1, 93, 68)    // Q8 : C8, v=65, k=5
+            new Case(48, 3, 4, 1, 105, 103),   // (C4 x C4) : C3, v=49, k=4
+            new Case(64, 3, 5, 1, 16, 16),     // C8 : C8, v=65, k=5
+            new Case(64, 7, 5, 1, 93, 68),     // Q8 : C8, v=65, k=5
+            new Case(64, 11, 5, 1, 41, 30),    // (C4 x C2) : (C4 x C2), v=65, k=5
+            new Case(64, 238, 5, 1, 78, 78),   // Q8 : Q8, v=65, k=5
+            new Case(84, 10, 5, 1, 180, 180),  // C7 x A4, v=85, k=5
+            new Case(100, 6, 5, 1, 110, 110),  // C5 x (C5 : C4), v=101, k=5
+            new Case(120, 34, 8, 0, 4, 3),     // S5, v=120, k=8
+            new Case(126, 3, 6, 0, 1, 1),      // C7 x D18, v=126, k=6
+            new Case(168, 42, 7, 7, 1, 1),     // PSL(3,2), v=175, k=7, 7-fixed
+            new Case(126, 1, 6, 0, 3, 3)       // C7 : C18, v=126, k=6
     );
 
     public static final List<Case> HEAVY = List.of(
-            new Case(111, 1, 6, 0, -1, 30),  // C37 : C3, v=111, k=6
-            new Case(126, 1, 6, 0, -1, 3),   // C7 : C18, v=126, k=6
-            new Case(126, 3, 6, 0, -1, 1)    // C7 x D18, v=126, k=6
+            new Case(111, 1, 6, 0, 30, 30),    // C37 : C3, v=111, k=6
+            new Case(120, 5, 6, 1, 24, 24),    // SL(2,5), v=121, k=6
+            new Case(126, 7, 6, 0, 2, 2)       // C3 x (C7 : C6), v=126, k=6
+            // new Case(125, 3, 6, 1, 20, 20), // (C5 x C5) : C5, v=126, k=6 (688s)
+            // new Case(126, 2, 6, 0, 33, 33)  // C2 x (C7 : C9), v=126, k=6 (1407s)
     );
 
     public static void runSuite(String label, List<Case> cases, Solver solver) throws IOException {
