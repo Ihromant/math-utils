@@ -6,10 +6,11 @@ import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.SubGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,10 +40,14 @@ public class BibdFinder2BenchmarkTest {
 
     @Test
     public void bench81() {
-        runBenchmark(new BenchCase(new CyclicProduct(3, 3, 3, 3), 5, 1));
         runBenchmark(new BenchCase(new CyclicProduct(3, 3, 9), 5, 0));
         runBenchmark(new BenchCase(new CyclicProduct(9, 9), 5, 14));
         runBenchmark(new BenchCase(new CyclicProduct(3, 27), 5, 72));
+    }
+
+    @Test
+    public void bench121() {
+        runBenchmark(new BenchCase(new CyclicProduct(11, 11), 6, 20));
     }
 
     private void runBenchmark(BenchCase c) {
@@ -55,25 +60,93 @@ public class BibdFinder2BenchmarkTest {
         int[][] auths = group.auth();
 
         long t0 = System.nanoTime();
-        AtomicInteger rawCount = new AtomicInteger();
-        AtomicInteger uniqueCount = new AtomicInteger();
-        int[][] design = new int[blocksNeeded][k];
-        State initial = State.forDesign(table, filter, design, k, 0);
-        calcCycles(table, v, initial, st -> {
-            rawCount.incrementAndGet();
-            if (isCanonical(st.curr.design, auths, table)) {
-                uniqueCount.incrementAndGet();
-            }
-        });
-        double sec = (System.nanoTime() - t0) / 1e9;
+        List<int[]> firstBlocks = findFirstBlocks(table, k, filter, auths);
+        long t1 = System.nanoTime();
 
-        System.out.printf("%s (v=%d, k=%d) | raw=%d | unique=%d | time=%.2fs%n",
-                group.name(), v, k, rawCount.get(), uniqueCount.get(), sec);
+        List<int[][]> rawDesigns = Collections.synchronizedList(new ArrayList<>());
+        firstBlocks.parallelStream().forEach(init -> {
+            int[][] design = new int[blocksNeeded][k];
+            System.arraycopy(init, 0, design[0], 0, k);
+            State initial = State.forDesign(table, filter, design, k, 1);
+            calcCycles(table, v, initial, st -> rawDesigns.add(st.curr.design));
+        });
+        long t2 = System.nanoTime();
+
+        long uniqueCount = rawDesigns.parallelStream()
+                .filter(des -> isCanonical(des, auths, table))
+                .count();
+        long t3 = System.nanoTime();
+
+        System.out.printf("%s (v=%d, k=%d) | firstBlocks=%d (%.2fs) | raw=%d | unique=%d | search=%.2fs | filter=%.2fs%n",
+                group.name(), v, k,
+                firstBlocks.size(), (t1 - t0) / 1e9,
+                rawDesigns.size(), uniqueCount,
+                (t2 - t1) / 1e9, (t3 - t2) / 1e9);
 
         if (c.expectedUnique() >= 0) {
-            assertEquals(c.expectedUnique(), uniqueCount.get(),
+            assertEquals(c.expectedUnique(), uniqueCount,
                     "Unique count mismatch for " + group.name() + ", k=" + k);
         }
+    }
+
+    private static List<int[]> findFirstBlocks(Group table, int k, FixBS filter, int[][] auths) {
+        List<int[]> res = new ArrayList<>();
+        int[] mapped = new int[k];
+        int[] shifted = new int[k];
+        State initial = State.forDesign(table, filter, new int[1][k], k, 0);
+        if (isMinimalPrefix(initial.curr.curr(), 2, auths, table, mapped, shifted)) {
+            calcFirst(table, table.order(), initial, auths, mapped, shifted, res);
+        }
+        return res;
+    }
+
+    private static void calcFirst(Group table, int v, State state, int[][] auths,
+                                  int[] mapped, int[] shifted, List<int[]> out) {
+        FixBS whiteList = state.whiteList();
+        int nextIdx = state.curr.idx + 1;
+        for (int el = whiteList.nextSetBit(state.curr.lastVal()); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+            State next = state.acceptElem(table, el, v, st -> {
+                int[] block = st.curr.design[0];
+                if (isMinimalPrefix(block, block.length, auths, table, mapped, shifted)) {
+                    out.add(block);
+                }
+            });
+            if (next != null && isMinimalPrefix(next.curr.curr(), nextIdx, auths, table, mapped, shifted)) {
+                calcFirst(table, v, next, auths, mapped, shifted, out);
+            }
+        }
+    }
+
+    private static boolean isMinimalPrefix(int[] block, int len, int[][] auths, Group table,
+                                           int[] mapped, int[] shifted) {
+        for (int[] auth : auths) {
+            for (int i = 0; i < len; i++) {
+                mapped[i] = auth[block[i]];
+            }
+            for (int s = 0; s < len; s++) {
+                int inv = table.inv(mapped[s]);
+                for (int i = 0; i < len; i++) {
+                    int val = table.op(inv, mapped[i]);
+                    int j = i;
+                    while (j > 0 && shifted[j - 1] > val) {
+                        shifted[j] = shifted[j - 1];
+                        j--;
+                    }
+                    shifted[j] = val;
+                }
+                for (int t = 1; t < len; t++) {
+                    int d = shifted[t];
+                    int b = block[t];
+                    if (d != b) {
+                        if (d < b) {
+                            return false;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private static boolean isCanonical(int[][] des, int[][] auths, Group gr) {
