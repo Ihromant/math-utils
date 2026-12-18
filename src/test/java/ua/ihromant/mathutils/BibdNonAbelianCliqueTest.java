@@ -140,6 +140,16 @@ public class BibdNonAbelianCliqueTest {
                         }
                         compat[i] = ci;
                     }
+                    FixBS[] coversInv = new FixBS[ord];
+                    for (int inv = sndOrd2.nextSetBit(0); inv >= 0; inv = sndOrd2.nextSetBit(inv + 1)) {
+                        FixBS ci = new FixBS(m);
+                        for (int i = 0; i < m; i++) {
+                            if (stabilized[suitableTwo[i]].filter.get(inv)) {
+                                ci.set(i);
+                            }
+                        }
+                        coversInv[inv] = ci;
+                    }
                     int maxDepth = ord / (k - 1) + 2;
                     FixBS[] avail = new FixBS[maxDepth];
                     FixBS[] rems = new FixBS[maxDepth];
@@ -149,11 +159,12 @@ public class BibdNonAbelianCliqueTest {
                     }
                     avail[0].set(0, m);
                     rems[0].copyFrom(sndOrd2);
+                    FixBS invTmp = new FixBS(m);
                     int[] cliqueIdx = new int[maxDepth + 2];
                     cliqueIdx[0] = fstIdx;
                     cliqueIdx[1] = sndIdx;
                     long[] counts = new long[2];
-                    dfsCliques(0, 2, sndCrd, suitableTwo, compat, avail, rems, cliqueIdx,
+                    dfsCliques(0, 2, sndCrd, suitableTwo, compat, coversInv, invTmp, avail, rems, cliqueIdx,
                             stabilized, ord, k, sh.curr, shStabIdx, authOnStab, auths, initial, counts);
                     rawCliques.addAndGet(counts[0]);
                     passedFilter.addAndGet(counts[1]);
@@ -205,15 +216,29 @@ public class BibdNonAbelianCliqueTest {
     }
 
     private static void dfsCliques(int depth, int cliqueLen, int card, int[] suitableTwo, FixBS[] compat,
-                                   FixBS[] avail, FixBS[] rems, int[] cliqueIdx, StabState[] stabilized,
-                                   int ord, int k, StabState[] shCurr, int[] shStabIdx, int[][] authOnStab,
-                                   int[][] auths, List<InitialClique> initial, long[] counts) {
+                                   FixBS[] coversInv, FixBS invTmp, FixBS[] avail, FixBS[] rems, int[] cliqueIdx,
+                                   StabState[] stabilized, int ord, int k, StabState[] shCurr, int[] shStabIdx,
+                                   int[][] authOnStab, int[][] auths, List<InitialClique> initial, long[] counts) {
         FixBS curAvail = avail[depth];
-        FixBS nextAvail = avail[depth + 1];
         FixBS curRem = rems[depth];
+        int maxI = suitableTwo.length - 1;
+        if (!curRem.isEmpty()) {
+            for (int inv = curRem.nextSetBit(0); inv >= 0; inv = curRem.nextSetBit(inv + 1)) {
+                invTmp.copyFrom(curAvail);
+                invTmp.and(coversInv[inv]);
+                int last = invTmp.previousSetBit(suitableTwo.length - 1);
+                if (last < 0) {
+                    return;
+                }
+                if (last < maxI) {
+                    maxI = last;
+                }
+            }
+        }
+        FixBS nextAvail = avail[depth + 1];
         FixBS nextRem = rems[depth + 1];
         int mod = k * (k - 1);
-        for (int i = curAvail.nextSetBit(0); i >= 0; i = curAvail.nextSetBit(i + 1)) {
+        for (int i = curAvail.nextSetBit(0); i >= 0 && i <= maxI; i = curAvail.nextSetBit(i + 1)) {
             counts[0]++;
             int stIdx = suitableTwo[i];
             StabState st = stabilized[stIdx];
@@ -236,7 +261,7 @@ public class BibdNonAbelianCliqueTest {
             nextAvail.copyFrom(curAvail);
             nextAvail.and(compat[i]);
             if (!nextAvail.isEmpty()) {
-                dfsCliques(depth + 1, cliqueLen + 1, nextCard, suitableTwo, compat, avail, rems, cliqueIdx,
+                dfsCliques(depth + 1, cliqueLen + 1, nextCard, suitableTwo, compat, coversInv, invTmp, avail, rems, cliqueIdx,
                         stabilized, ord, k, shCurr, shStabIdx, authOnStab, auths, initial, counts);
             }
         }
