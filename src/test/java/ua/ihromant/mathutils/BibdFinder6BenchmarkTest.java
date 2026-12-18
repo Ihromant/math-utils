@@ -44,6 +44,78 @@ public class BibdFinder6BenchmarkTest {
         runBenchmark(new BenchCase(126, 6, 64));
     }
 
+    @Test
+    public void bench169Winner() {
+        int v = 169;
+        int k = 7;
+        int blocksNeeded = (v - 1) / (k * (k - 1));
+        FixBS filter = new FixBS(v);
+        filter.set(0);
+
+        int[] winner = {0, 1, 3, 11, 48, 65, 83};
+        long t0 = System.nanoTime();
+        AtomicInteger rawCount = new AtomicInteger();
+        Tst consumer = (design, blockIdx) -> {
+            if (blockIdx + 1 == blocksNeeded) {
+                rawCount.incrementAndGet();
+                System.out.println(Arrays.deepToString(design));
+                return true;
+            }
+            return false;
+        };
+
+        int[][] design = new int[blocksNeeded][k];
+        System.arraycopy(winner, 0, design[0], 0, k);
+        State initial = State.forDesign(v, filter, design, k, 1);
+        calcCycles(initial, 1, 2, 1, consumer);
+
+        double searchSec = (System.nanoTime() - t0) / 1e9;
+        System.out.printf("v=%d, k=%d winner | raw=%d | search=%.2fs%n", v, k, rawCount.get(), searchSec);
+    }
+
+    @Test
+    public void bench169Sample() {
+        int v = 169;
+        int k = 7;
+        int blocksNeeded = (v - 1) / (k * (k - 1));
+        FixBS filter = new FixBS(v);
+        filter.set(0);
+        int[] multipliers = Combinatorics.multipliers(v);
+
+        long t0 = System.nanoTime();
+        List<int[]> firstBlocks = findFirstBlocks(v, k, filter, multipliers);
+        double firstSec = (System.nanoTime() - t0) / 1e9;
+
+        int sampleSize = 100;
+        int step = Math.max(1, firstBlocks.size() / sampleSize);
+        List<int[]> sample = new ArrayList<>(sampleSize);
+        for (int i = 0; i < firstBlocks.size() && sample.size() < sampleSize; i += step) {
+            sample.add(firstBlocks.get(i));
+        }
+
+        long t1 = System.nanoTime();
+        AtomicInteger rawCount = new AtomicInteger();
+        Tst consumer = (design, blockIdx) -> {
+            if (blockIdx + 1 == blocksNeeded) {
+                rawCount.incrementAndGet();
+                return true;
+            }
+            return false;
+        };
+
+        sample.parallelStream().forEach(init -> {
+            int[][] design = new int[blocksNeeded][k];
+            System.arraycopy(init, 0, design[0], 0, k);
+            State initial = State.forDesign(v, filter, design, k, 1);
+            calcCycles(initial, 1, 2, 1, consumer);
+        });
+
+        double searchSec = (System.nanoTime() - t1) / 1e9;
+        System.out.printf("v=%d, k=%d sample=%d/%d (firstBlocks=%.2fs) | raw=%d | search=%.2fs | estFull=%.1fh%n",
+                v, k, sample.size(), firstBlocks.size(), firstSec, rawCount.get(), searchSec,
+                searchSec * firstBlocks.size() / sample.size() / 3600.0);
+    }
+
     private void runBenchmark(BenchCase c) {
         int v = c.v();
         int k = c.k();
