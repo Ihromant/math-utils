@@ -12,7 +12,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -30,10 +32,14 @@ public class BibdNonAbelianCliqueTest {
         NonAbelianCases.runSuite("Clique", NonAbelianCases.MEDIUM, BibdNonAbelianCliqueTest::solve);
     }
 
-    //@Test
+    @Test
     public void benchHeavy() throws IOException {
         NonAbelianCases.runSuite("Clique", NonAbelianCases.HEAVY, BibdNonAbelianCliqueTest::solve);
     }
+
+    private record InitialClique(StabState[] lst, int[][] stab) {}
+
+    private record FirstBlockTask(InitialClique ic, FixBS baseFilter, int bn, int[] firstBlock) {}
 
     private static void solve(Group group, int fixed, int k, Consumer<FixBS[]> cons) {
         TableGroup table = group.asTable();
@@ -46,9 +52,15 @@ public class BibdNonAbelianCliqueTest {
         StabState[] stabilized = getStabilizedAlt(k, table);
         Arrays.sort(stabilized, Comparator.comparing(StabState::block));
         int[][] auths = table.auth();
-        List<StabState[]> initial = Collections.synchronizedList(new ArrayList<>());
         int[] trivial = IntStream.range(0, ord).toArray();
+        int[][] authOnStab = buildAuthOnStab(stabilized, auths, table);
+
+        List<InitialClique> initial = Collections.synchronizedList(new ArrayList<>());
         for (Des sh : shortDes) {
+            int[] shStabIdx = canonicalShortDesStab(sh.curr, auths, table);
+            if (shStabIdx == null) {
+                continue;
+            }
             FixBS afterShort = orderTwo.copy();
             int shortCard = 0;
             for (StabState st : sh.curr) {
@@ -56,89 +68,272 @@ public class BibdNonAbelianCliqueTest {
                 shortCard += st.fCard;
             }
             if ((ord - 1 - shortCard) % (k * (k - 1)) == 0 && afterShort.isEmpty()) {
-                initial.add(sh.curr());
+                initial.add(new InitialClique(sh.curr(), selectAuths(auths, shStabIdx)));
             }
-            StabState[] suitable = Arrays.stream(stabilized)
-                    .filter(st -> !st.filter.intersects(sh.filter))
-                    .toArray(StabState[]::new);
+            int[] suitable = IntStream.range(0, stabilized.length)
+                    .filter(i -> !stabilized[i].filter.intersects(sh.filter))
+                    .toArray();
             if (suitable.length == 0) {
                 continue;
             }
             int sc = shortCard;
-            IntStream.range(0, suitable.length).parallel().forEach(idx -> {
-                StabState fst = suitable[idx];
+            IntStream.range(0, suitable.length).parallel().forEach(pos -> {
+                int fstIdx = suitable[pos];
+                if (!isMinimalInOrbit(fstIdx, shStabIdx, authOnStab)) {
+                    return;
+                }
+                StabState fst = stabilized[fstIdx];
                 FixBS fstOrd2 = afterShort.diff(fst.filter);
                 int fstCrd = sc + fst.fCard;
-                List<StabState> fstStates = new ArrayList<>(Arrays.asList(sh.curr));
-                fstStates.add(fst);
                 if ((ord - 1 - fstCrd) % (k * (k - 1)) == 0 && fstOrd2.isEmpty()) {
-                    initial.add(fstStates.toArray(StabState[]::new));
+                    int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx}, shStabIdx, authOnStab);
+                    if (cliqueStabIdx != null) {
+                        StabState[] lst = Arrays.copyOf(sh.curr, sh.curr.length + 1);
+                        lst[sh.curr.length] = fst;
+                        initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
+                    }
                 }
-                StabState[] suitableOne = IntStream.range(idx + 1, suitable.length)
-                        .filter(j -> !fst.filter.intersects(suitable[j].filter))
-                        .mapToObj(j -> suitable[j]).toArray(StabState[]::new);
-                Graph g = Graph.by(suitableOne, (a, b) -> !a.filter.intersects(b.filter));
+                int[] suitableOne = IntStream.range(pos + 1, suitable.length)
+                        .map(j -> suitable[j])
+                        .filter(j -> !fst.filter.intersects(stabilized[j].filter))
+                        .toArray();
+                if (suitableOne.length == 0) {
+                    return;
+                }
+                Graph g = Graph.by(suitableOne, (a, b) -> !stabilized[a].filter.intersects(stabilized[b].filter));
                 JNauty.instance().cliques(g, 1, ord, a -> {
                     FixBS idxes = new FixBS(a);
+                    int cnt = idxes.cardinality();
+                    int[] cliqueIdx = new int[cnt + 1];
+                    cliqueIdx[0] = fstIdx;
                     FixBS rem = fstOrd2.copy();
                     int card = fstCrd;
-                    List<StabState> states = new ArrayList<>(fstStates);
+                    int p = 1;
                     for (int i = idxes.nextSetBit(0); i >= 0; i = idxes.nextSetBit(i + 1)) {
-                        StabState st = suitableOne[i];
-                        states.add(st);
+                        int stIdx = suitableOne[i];
+                        cliqueIdx[p++] = stIdx;
+                        StabState st = stabilized[stIdx];
                         card += st.fCard;
                         rem.andNot(st.filter);
                     }
-                    if ((ord - 1 - card) % (k * (k - 1)) == 0 && rem.isEmpty()) {
-                        initial.add(states.toArray(StabState[]::new));
+                    if ((ord - 1 - card) % (k * (k - 1)) != 0 || !rem.isEmpty()) {
+                        return;
                     }
+                    int[] cliqueStabIdx = cliqueStabilizer(cliqueIdx, shStabIdx, authOnStab);
+                    if (cliqueStabIdx == null) {
+                        return;
+                    }
+                    StabState[] lst = new StabState[sh.curr.length + cliqueIdx.length];
+                    System.arraycopy(sh.curr, 0, lst, 0, sh.curr.length);
+                    for (int i = 0; i < cliqueIdx.length; i++) {
+                        lst[sh.curr.length + i] = stabilized[cliqueIdx[i]];
+                    }
+                    initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
                 });
             });
         }
         if (initial.isEmpty()) {
             return;
         }
-        boolean canPruneFirst = initial.size() == 1 && initial.getFirst().length <= 1;
-        initial.stream().parallel().forEach(lst -> {
-            FixBS ftr = Arrays.stream(lst).map(StabState::filter).reduce(new FixBS(ord), FixBS::union);
+        List<FirstBlockTask> tasks = Collections.synchronizedList(new ArrayList<>());
+        initial.stream().parallel().forEach(ic -> {
+            StabState[] lst = ic.lst;
+            FixBS ftr = new FixBS(ord);
+            for (StabState st : lst) {
+                ftr.or(st.filter);
+            }
             int bn = (ord - 1 - ftr.cardinality()) / k / (k - 1);
-            Consumer<int[][]> onSolution = des -> {
-                FixBS[] base = Stream.concat(Arrays.stream(lst).map(StabState::block),
-                                Arrays.stream(des).map(a -> FixBS.of(ord, a)))
-                        .map(a -> minimalTuple(a, trivial, table))
-                        .toArray(FixBS[]::new);
-                Arrays.sort(base);
-                if (Arrays.stream(auths).anyMatch(auth -> bigger(base, auth, table))) {
-                    return;
-                }
-                cons.accept(base);
-            };
             if (bn == 0) {
-                onSolution.accept(new int[0][]);
-            } else {
-                FullState state = FullState.forDesign(table, ftr, bn, k);
-                searchFull(state, 1, 2, 0, canPruneFirst, auths, onSolution);
+                FixBS[] base = Arrays.stream(lst).map(StabState::block).sorted().toArray(FixBS[]::new);
+                cons.accept(base);
+                return;
+            }
+            FullState firstState = FullState.forFirstBlock(table, ftr, k);
+            if (firstState == null) {
+                return;
+            }
+            findFirstBlocks(firstState, 1, 2, ic.stab, block -> {
+                if (bn == 1) {
+                    emitIfCanonical(table, lst, new int[][]{block}, ic.stab, trivial, cons);
+                } else {
+                    tasks.add(new FirstBlockTask(ic, ftr, bn, block.clone()));
+                }
+            });
+        });
+        tasks.stream().parallel().forEach(task -> {
+            FullState state = FullState.forRemaining(table, task.baseFilter, task.firstBlock, task.bn, k);
+            if (state != null) {
+                searchFull(state, 1, 2, 1, des ->
+                        emitIfCanonical(table, task.ic.lst, des, task.ic.stab, trivial, cons));
             }
         });
     }
 
+    private static void emitIfCanonical(TableGroup table, StabState[] lst, int[][] des,
+                                        int[][] cliqueStab, int[] trivial, Consumer<FixBS[]> cons) {
+        int ord = table.order();
+        FixBS[] fullBase = Arrays.stream(des)
+                .map(a -> minimalTuple(FixBS.of(ord, a), trivial, table))
+                .sorted()
+                .toArray(FixBS[]::new);
+        for (int[] auth : cliqueStab) {
+            if (bigger(fullBase, auth, table)) {
+                return;
+            }
+        }
+        FixBS[] base = Stream.concat(Arrays.stream(lst).map(StabState::block), Arrays.stream(fullBase))
+                .sorted()
+                .toArray(FixBS[]::new);
+        cons.accept(base);
+    }
+
+    private static int[][] buildAuthOnStab(StabState[] stabilized, int[][] auths, TableGroup table) {
+        int n = stabilized.length;
+        Map<FixBS, Integer> indexMap = new HashMap<>(n * 2);
+        for (int i = 0; i < n; i++) {
+            indexMap.put(stabilized[i].block, i);
+        }
+        int[][] authOnStab = new int[auths.length][n];
+        for (int a = 0; a < auths.length; a++) {
+            int[] auth = auths[a];
+            int[] map = authOnStab[a];
+            for (int i = 0; i < n; i++) {
+                FixBS img = minimalTuple(stabilized[i].block, auth, table);
+                map[i] = indexMap.get(img);
+            }
+        }
+        return authOnStab;
+    }
+
+    private static int[] canonicalShortDesStab(StabState[] curr, int[][] auths, TableGroup table) {
+        if (curr.length == 0) {
+            return IntStream.range(0, auths.length).toArray();
+        }
+        FixBS[] blocks = Arrays.stream(curr).map(StabState::block).sorted().toArray(FixBS[]::new);
+        int[] stab = new int[auths.length];
+        int cnt = 0;
+        for (int a = 0; a < auths.length; a++) {
+            int[] auth = auths[a];
+            FixBS[] mapped = new FixBS[blocks.length];
+            for (int i = 0; i < blocks.length; i++) {
+                mapped[i] = minimalTuple(blocks[i], auth, table);
+            }
+            Arrays.sort(mapped);
+            int cmp = 0;
+            for (int i = 0; i < blocks.length; i++) {
+                cmp = mapped[i].compareTo(blocks[i]);
+                if (cmp != 0) {
+                    break;
+                }
+            }
+            if (cmp < 0) {
+                return null;
+            }
+            if (cmp == 0) {
+                stab[cnt++] = a;
+            }
+        }
+        return Arrays.copyOf(stab, cnt);
+    }
+
+    private static boolean isMinimalInOrbit(int idx, int[] stabAuthIdx, int[][] authOnStab) {
+        for (int a : stabAuthIdx) {
+            if (authOnStab[a][idx] < idx) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int[] cliqueStabilizer(int[] clique, int[] stabAuthIdx, int[][] authOnStab) {
+        int len = clique.length;
+        int[] mapped = new int[len];
+        int[] stab = new int[stabAuthIdx.length];
+        int cnt = 0;
+        for (int a : stabAuthIdx) {
+            int[] perm = authOnStab[a];
+            for (int i = 0; i < len; i++) {
+                mapped[i] = perm[clique[i]];
+            }
+            Arrays.sort(mapped);
+            int cmp = 0;
+            for (int i = 0; i < len; i++) {
+                cmp = Integer.compare(mapped[i], clique[i]);
+                if (cmp != 0) {
+                    break;
+                }
+            }
+            if (cmp < 0) {
+                return null;
+            }
+            if (cmp == 0) {
+                stab[cnt++] = a;
+            }
+        }
+        return Arrays.copyOf(stab, cnt);
+    }
+
+    private static int[][] selectAuths(int[][] auths, int[] idxes) {
+        int[][] res = new int[idxes.length][];
+        for (int i = 0; i < idxes.length; i++) {
+            res[i] = auths[idxes[i]];
+        }
+        return res;
+    }
+
     private record FullState(TableGroup table, int k, int[][] design,
                              FixBS[] filters, FixBS[] whiteLists) {
-        static FullState forDesign(TableGroup table, FixBS baseFilter, int bn, int k) {
+        static FullState forFirstBlock(TableGroup table, FixBS baseFilter, int k) {
             int ord = table.order();
-            int maxDepth = bn * k + 1;
-            FixBS[] filters = new FixBS[maxDepth];
-            FixBS[] whiteLists = new FixBS[maxDepth];
-            for (int i = 0; i < maxDepth; i++) {
+            FixBS[] filters = new FixBS[k];
+            FixBS[] whiteLists = new FixBS[k];
+            for (int i = 0; i < k; i++) {
                 filters[i] = new FixBS(ord);
                 whiteLists[i] = new FixBS(ord);
             }
             filters[0].copyFrom(baseFilter);
             whiteLists[0].copyFrom(baseFilter);
             whiteLists[0].flip(1, ord);
-            FullState state = new FullState(table, k, new int[bn][k], filters, whiteLists);
             int fst = whiteLists[0].nextSetBit(1);
+            if (fst < 0) {
+                return null;
+            }
+            FullState state = new FullState(table, k, new int[1][k], filters, whiteLists);
             state.acceptElem(0, 0, fst, 1);
+            return state;
+        }
+
+        static FullState forRemaining(TableGroup table, FixBS baseFilter, int[] firstBlock, int bn, int k) {
+            int ord = table.order();
+            int maxDepth = (bn - 1) * k + 1;
+            FixBS[] filters = new FixBS[maxDepth];
+            FixBS[] whiteLists = new FixBS[maxDepth];
+            for (int i = 0; i < maxDepth; i++) {
+                filters[i] = new FixBS(ord);
+                whiteLists[i] = new FixBS(ord);
+            }
+            int[][] design = new int[bn][k];
+            System.arraycopy(firstBlock, 0, design[0], 0, k);
+            filters[0].copyFrom(baseFilter);
+            int[][] op = table.table();
+            int[] inv = table.inverses();
+            for (int i = 0; i < k; i++) {
+                int a = firstBlock[i];
+                int[] opInvA = op[inv[a]];
+                for (int j = i + 1; j < k; j++) {
+                    int b = firstBlock[j];
+                    filters[0].set(opInvA[b]);
+                    filters[0].set(op[inv[b]][a]);
+                }
+            }
+            whiteLists[0].copyFrom(filters[0]);
+            whiteLists[0].flip(1, ord);
+            int fst = whiteLists[0].nextSetBit(1);
+            if (fst < 0) {
+                return null;
+            }
+            FullState state = new FullState(table, k, design, filters, whiteLists);
+            state.acceptElem(0, 1, fst, 1);
             return state;
         }
 
@@ -198,20 +393,35 @@ public class BibdNonAbelianCliqueTest {
         }
     }
 
-    private static void searchFull(FullState state, int depth, int idx, int blockIdx,
-                                   boolean pruneFirst, int[][] auths, Consumer<int[][]> sink) {
+    private static void findFirstBlocks(FullState state, int depth, int idx,
+                                        int[][] cliqueStab, Consumer<int[]> sink) {
+        FixBS whiteList = state.whiteLists[depth];
+        int[] currBlock = state.design[0];
+        boolean last = idx == state.k - 1;
+        for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+            if (last) {
+                currBlock[idx] = el;
+                if (cliqueStab.length > 1) {
+                    FixBS[] single = new FixBS[]{FixBS.of(state.table.order(), currBlock)};
+                    if (Arrays.stream(cliqueStab).anyMatch(auth -> bigger(single, auth, state.table))) {
+                        continue;
+                    }
+                }
+                sink.accept(currBlock);
+            } else {
+                state.acceptElem(depth, 0, el, idx);
+                findFirstBlocks(state, depth + 1, idx + 1, cliqueStab, sink);
+            }
+        }
+    }
+
+    private static void searchFull(FullState state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
         FixBS whiteList = state.whiteLists[depth];
         int[] currBlock = state.design[blockIdx];
         boolean last = idx == state.k - 1;
         for (int el = whiteList.nextSetBit(currBlock[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
             if (last) {
                 currBlock[idx] = el;
-                if (blockIdx == 0 && pruneFirst) {
-                    FixBS[] single = new FixBS[]{FixBS.of(state.table.order(), currBlock)};
-                    if (Arrays.stream(auths).anyMatch(auth -> bigger(single, auth, state.table))) {
-                        continue;
-                    }
-                }
                 if (blockIdx + 1 == state.design.length) {
                     sink.accept(state.design);
                     continue;
@@ -220,11 +430,11 @@ public class BibdNonAbelianCliqueTest {
                 int fst = state.whiteLists[depth + 1].nextSetBit(1);
                 if (fst >= 0) {
                     state.acceptElem(depth + 1, blockIdx + 1, fst, 1);
-                    searchFull(state, depth + 2, 2, blockIdx + 1, pruneFirst, auths, sink);
+                    searchFull(state, depth + 2, 2, blockIdx + 1, sink);
                 }
             } else {
                 state.acceptElem(depth, blockIdx, el, idx);
-                searchFull(state, depth + 1, idx + 1, blockIdx, pruneFirst, auths, sink);
+                searchFull(state, depth + 1, idx + 1, blockIdx, sink);
             }
         }
     }
