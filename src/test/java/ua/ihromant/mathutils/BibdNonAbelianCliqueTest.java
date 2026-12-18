@@ -1,7 +1,6 @@
 package ua.ihromant.mathutils;
 
 import org.junit.jupiter.api.Test;
-import ua.ihromant.jnauty.JNauty;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.SubGroup;
 import ua.ihromant.mathutils.group.TableGroup;
@@ -16,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
@@ -56,6 +56,8 @@ public class BibdNonAbelianCliqueTest {
         int[] trivial = IntStream.range(0, ord).toArray();
         int[][] authOnStab = buildAuthOnStab(stabilized, auths, table);
 
+        AtomicLong rawCliques = new AtomicLong();
+        AtomicLong passedFilter = new AtomicLong();
         List<InitialClique> initial = Collections.synchronizedList(new ArrayList<>());
         for (Des sh : shortDes) {
             int[] shStabIdx = canonicalShortDesStab(sh.curr, auths, table);
@@ -87,7 +89,7 @@ public class BibdNonAbelianCliqueTest {
                 FixBS fstOrd2 = afterShort.diff(fst.filter);
                 int fstCrd = sc + fst.fCard;
                 if ((ord - 1 - fstCrd) % (k * (k - 1)) == 0 && fstOrd2.isEmpty()) {
-                    int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx}, shStabIdx, authOnStab);
+                    int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx}, 1, shStabIdx, authOnStab);
                     if (cliqueStabIdx != null) {
                         StabState[] lst = Arrays.copyOf(sh.curr, sh.curr.length + 1);
                         lst[sh.curr.length] = fst;
@@ -112,7 +114,7 @@ public class BibdNonAbelianCliqueTest {
                     FixBS sndOrd2 = fstOrd2.diff(snd.filter);
                     int sndCrd = fstCrd + snd.fCard;
                     if ((ord - 1 - sndCrd) % (k * (k - 1)) == 0 && sndOrd2.isEmpty()) {
-                        int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx, sndIdx}, shStabIdx, authOnStab);
+                        int[] cliqueStabIdx = cliqueStabilizer(new int[]{fstIdx, sndIdx}, 2, shStabIdx, authOnStab);
                         if (cliqueStabIdx != null) {
                             StabState[] lst = Arrays.copyOf(sh.curr, sh.curr.length + 2);
                             lst[sh.curr.length] = fst;
@@ -123,40 +125,38 @@ public class BibdNonAbelianCliqueTest {
                     int[] suitableTwo = Arrays.stream(suitableOne, pos2 + 1, suitableOne.length)
                             .filter(j -> !snd.filter.intersects(stabilized[j].filter))
                             .toArray();
-                    if (suitableTwo.length == 0) {
+                    int m = suitableTwo.length;
+                    if (m == 0) {
                         return;
                     }
-                    Graph g = Graph.by(suitableTwo, (a, b) -> !stabilized[a].filter.intersects(stabilized[b].filter));
-                    JNauty.instance().cliques(g, 1, ord, a -> {
-                        FixBS idxes = new FixBS(a);
-                        int cnt = idxes.cardinality();
-                        int[] cliqueIdx = new int[cnt + 2];
-                        cliqueIdx[0] = fstIdx;
-                        cliqueIdx[1] = sndIdx;
-                        FixBS rem = sndOrd2.copy();
-                        int card = sndCrd;
-                        int p = 2;
-                        for (int i = idxes.nextSetBit(0); i >= 0; i = idxes.nextSetBit(i + 1)) {
-                            int stIdx = suitableTwo[i];
-                            cliqueIdx[p++] = stIdx;
-                            StabState st = stabilized[stIdx];
-                            card += st.fCard;
-                            rem.andNot(st.filter);
+                    FixBS[] compat = new FixBS[m];
+                    for (int i = 0; i < m; i++) {
+                        FixBS ci = new FixBS(m);
+                        FixBS fi = stabilized[suitableTwo[i]].filter;
+                        for (int j = i + 1; j < m; j++) {
+                            if (!fi.intersects(stabilized[suitableTwo[j]].filter)) {
+                                ci.set(j);
+                            }
                         }
-                        if ((ord - 1 - card) % (k * (k - 1)) != 0 || !rem.isEmpty()) {
-                            return;
-                        }
-                        int[] cliqueStabIdx = cliqueStabilizer(cliqueIdx, shStabIdx, authOnStab);
-                        if (cliqueStabIdx == null) {
-                            return;
-                        }
-                        StabState[] lst = new StabState[sh.curr.length + cliqueIdx.length];
-                        System.arraycopy(sh.curr, 0, lst, 0, sh.curr.length);
-                        for (int i = 0; i < cliqueIdx.length; i++) {
-                            lst[sh.curr.length + i] = stabilized[cliqueIdx[i]];
-                        }
-                        initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
-                    });
+                        compat[i] = ci;
+                    }
+                    int maxDepth = ord / (k - 1) + 2;
+                    FixBS[] avail = new FixBS[maxDepth];
+                    FixBS[] rems = new FixBS[maxDepth];
+                    for (int d = 0; d < maxDepth; d++) {
+                        avail[d] = new FixBS(m);
+                        rems[d] = new FixBS(ord);
+                    }
+                    avail[0].set(0, m);
+                    rems[0].copyFrom(sndOrd2);
+                    int[] cliqueIdx = new int[maxDepth + 2];
+                    cliqueIdx[0] = fstIdx;
+                    cliqueIdx[1] = sndIdx;
+                    long[] counts = new long[2];
+                    dfsCliques(0, 2, sndCrd, suitableTwo, compat, avail, rems, cliqueIdx,
+                            stabilized, ord, k, sh.curr, shStabIdx, authOnStab, auths, initial, counts);
+                    rawCliques.addAndGet(counts[0]);
+                    passedFilter.addAndGet(counts[1]);
                 });
             }
         }
@@ -198,8 +198,85 @@ public class BibdNonAbelianCliqueTest {
             }
         });
         long t3 = System.nanoTime();
-        System.out.printf("  stages: cliques=%.3fs (%d) | first=%.3fs (%d) | full=%.3fs%n",
-                (t1 - t0) / 1e9, initial.size(), (t2 - t1) / 1e9, tasks.size(), (t3 - t2) / 1e9);
+        System.out.printf("  stages: cliques=%.3fs (stab=%d auth=%d ord2=%d raw=%d filt=%d canon=%d) | first=%.3fs (%d) | full=%.3fs%n",
+                (t1 - t0) / 1e9, stabilized.length, auths.length, orderTwo.cardinality(),
+                rawCliques.get(), passedFilter.get(), initial.size(),
+                (t2 - t1) / 1e9, tasks.size(), (t3 - t2) / 1e9);
+    }
+
+    private static void dfsCliques(int depth, int cliqueLen, int card, int[] suitableTwo, FixBS[] compat,
+                                   FixBS[] avail, FixBS[] rems, int[] cliqueIdx, StabState[] stabilized,
+                                   int ord, int k, StabState[] shCurr, int[] shStabIdx, int[][] authOnStab,
+                                   int[][] auths, List<InitialClique> initial, long[] counts) {
+        FixBS curAvail = avail[depth];
+        FixBS nextAvail = avail[depth + 1];
+        FixBS curRem = rems[depth];
+        FixBS nextRem = rems[depth + 1];
+        int mod = k * (k - 1);
+        for (int i = curAvail.nextSetBit(0); i >= 0; i = curAvail.nextSetBit(i + 1)) {
+            counts[0]++;
+            int stIdx = suitableTwo[i];
+            StabState st = stabilized[stIdx];
+            cliqueIdx[cliqueLen] = stIdx;
+            int nextCard = card + st.fCard;
+            nextRem.copyFrom(curRem);
+            nextRem.andNot(st.filter);
+            if ((ord - 1 - nextCard) % mod == 0 && nextRem.isEmpty()) {
+                counts[1]++;
+                int[] cliqueStabIdx = cliqueStabilizer(cliqueIdx, cliqueLen + 1, shStabIdx, authOnStab);
+                if (cliqueStabIdx != null) {
+                    StabState[] lst = new StabState[shCurr.length + cliqueLen + 1];
+                    System.arraycopy(shCurr, 0, lst, 0, shCurr.length);
+                    for (int j = 0; j <= cliqueLen; j++) {
+                        lst[shCurr.length + j] = stabilized[cliqueIdx[j]];
+                    }
+                    initial.add(new InitialClique(lst, selectAuths(auths, cliqueStabIdx)));
+                }
+            }
+            nextAvail.copyFrom(curAvail);
+            nextAvail.and(compat[i]);
+            if (!nextAvail.isEmpty()) {
+                dfsCliques(depth + 1, cliqueLen + 1, nextCard, suitableTwo, compat, avail, rems, cliqueIdx,
+                        stabilized, ord, k, shCurr, shStabIdx, authOnStab, auths, initial, counts);
+            }
+        }
+    }
+
+    private static int[] cliqueStabilizer(int[] clique, int len, int[] stabAuthIdx, int[][] authOnStab) {
+        int c0 = clique[0];
+        int[] mapped = new int[len];
+        int[] stab = new int[stabAuthIdx.length];
+        int cnt = 0;
+        outer:
+        for (int a : stabAuthIdx) {
+            int[] perm = authOnStab[a];
+            boolean hitsC0 = false;
+            for (int i = 0; i < len; i++) {
+                int v = perm[clique[i]];
+                if (v < c0) {
+                    return null;
+                }
+                if (v == c0) {
+                    hitsC0 = true;
+                }
+                mapped[i] = v;
+            }
+            if (!hitsC0) {
+                continue;
+            }
+            Arrays.sort(mapped);
+            for (int i = 1; i < len; i++) {
+                int cmp = Integer.compare(mapped[i], clique[i]);
+                if (cmp < 0) {
+                    return null;
+                }
+                if (cmp > 0) {
+                    continue outer;
+                }
+            }
+            stab[cnt++] = a;
+        }
+        return Arrays.copyOf(stab, cnt);
     }
 
     private static void emitIfCanonical(TableGroup table, StabState[] lst, int[][] des,
@@ -276,44 +353,6 @@ public class BibdNonAbelianCliqueTest {
             }
         }
         return true;
-    }
-
-    private static int[] cliqueStabilizer(int[] clique, int[] stabAuthIdx, int[][] authOnStab) {
-        int len = clique.length;
-        int c0 = clique[0];
-        int[] mapped = new int[len];
-        int[] stab = new int[stabAuthIdx.length];
-        int cnt = 0;
-        outer:
-        for (int a : stabAuthIdx) {
-            int[] perm = authOnStab[a];
-            boolean hitsC0 = false;
-            for (int i = 0; i < len; i++) {
-                int v = perm[clique[i]];
-                if (v < c0) {
-                    return null;
-                }
-                if (v == c0) {
-                    hitsC0 = true;
-                }
-                mapped[i] = v;
-            }
-            if (!hitsC0) {
-                continue;
-            }
-            Arrays.sort(mapped);
-            for (int i = 1; i < len; i++) {
-                int cmp = Integer.compare(mapped[i], clique[i]);
-                if (cmp < 0) {
-                    return null;
-                }
-                if (cmp > 0) {
-                    continue outer;
-                }
-            }
-            stab[cnt++] = a;
-        }
-        return Arrays.copyOf(stab, cnt);
     }
 
     private static int[][] selectAuths(int[][] auths, int[] idxes) {
