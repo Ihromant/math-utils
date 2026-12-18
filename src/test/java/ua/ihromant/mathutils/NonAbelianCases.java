@@ -52,9 +52,9 @@ public final class NonAbelianCases {
     public static final List<Case> HEAVY = List.of(
             new Case(111, 1, 6, 0, 30, 30),    // C37 : C3, v=111, k=6
             new Case(120, 5, 6, 1, 24, 24),    // SL(2,5), v=121, k=6
-            new Case(126, 7, 6, 0, 2, 2)       // C3 x (C7 : C6), v=126, k=6
-            // new Case(125, 3, 6, 1, 20, 20), // (C5 x C5) : C5, v=126, k=6 (688s)
-            // new Case(126, 2, 6, 0, 33, 33)  // C2 x (C7 : C9), v=126, k=6 (1407s)
+            new Case(126, 7, 6, 0, 2, 2),      // C3 x (C7 : C6), v=126, k=6
+            new Case(125, 3, 6, 1, 20, 20),    // (C5 x C5) : C5, v=126, k=6
+            new Case(126, 2, 6, 0, 33, 33)     // C2 x (C7 : C9), v=126, k=6
     );
 
     public static void runSuite(String label, List<Case> cases, Solver solver) throws IOException {
