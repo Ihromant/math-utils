@@ -243,7 +243,7 @@ public class BibdFinder2BenchmarkTest {
                     out.add(block.clone());
                 }
             } else {
-                if (!hasEnoughSurvivors(whiteList, filter, op[inv[el]], el + 1, rem)) {
+                if (lacksSurvivors(whiteList, filter, op[inv[el]], el + 1, rem)) {
                     continue;
                 }
                 if (state.acceptElem(depth, 0, el, idx)
@@ -396,42 +396,42 @@ public class BibdFinder2BenchmarkTest {
         }
     }
 
-    private static boolean hasEnoughSurvivors(FixBS whiteList, FixBS filter, int[] opInvEl, int from, int needed) {
+    private static boolean lacksSurvivors(FixBS whiteList, FixBS filter, int[] opInvEl, int from, int needed) {
         int count = 0;
         for (int x = whiteList.nextSetBit(from); x >= 0; x = whiteList.nextSetBit(x + 1)) {
             if (!filter.get(opInvEl[x]) && ++count == needed) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasEnoughSurvivors(int[] cand, int fromIdx, int len, FixBS filter, int[] opInvEl, int needed) {
-        int count = 0;
-        for (int j = fromIdx; j < len; j++) {
-            if (!filter.get(opInvEl[cand[j]]) && ++count == needed) {
-                return true;
-            }
-            if (len - j - 1 < needed - count) {
                 return false;
             }
         }
-        return false;
+        return true;
     }
 
-    private static boolean hasEnoughSurvivorsMirror(int[] cand, int fromIdx, int len, FixBS filter,
-                                                    FixBS mirror, int[] opInvEl, int needed) {
+    private static boolean lacksSurvivors(int[] cand, int fromIdx, int len, FixBS filter, int[] opInvEl, int needed) {
+        int count = 0;
+        for (int j = fromIdx; j < len; j++) {
+            if (!filter.get(opInvEl[cand[j]]) && ++count == needed) {
+                return false;
+            }
+            if (len - j - 1 < needed - count) {
+                return true;
+            }
+        }
+        return true;
+    }
+
+    private static boolean lacksSurvivorsMirror(int[] cand, int fromIdx, int len, FixBS filter,
+                                                FixBS mirror, int[] opInvEl, int needed) {
         int count = 0;
         for (int j = fromIdx; j < len; j++) {
             int x = cand[j];
             if (!mirror.get(x) && !filter.get(opInvEl[x]) && ++count == needed) {
-                return true;
-            }
-            if (len - j - 1 < needed - count) {
                 return false;
             }
+            if (len - j - 1 < needed - count) {
+                return true;
+            }
         }
-        return false;
+        return true;
     }
 
     private static void calcCycles(State state, int depth, int idx, int blockIdx, Consumer<int[][]> sink) {
@@ -482,10 +482,10 @@ public class BibdFinder2BenchmarkTest {
                 }
             } else {
                 if (mirrorCheck) {
-                    if (!hasEnoughSurvivorsMirror(cand, i + 1, len, filter, b1Mirrors[el], op[inv[el]], rem)) {
+                    if (lacksSurvivorsMirror(cand, i + 1, len, filter, b1Mirrors[el], op[inv[el]], rem)) {
                         continue;
                     }
-                } else if (!hasEnoughSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
+                } else if (lacksSurvivors(cand, i + 1, len, filter, op[inv[el]], rem)) {
                     continue;
                 }
                 if (state.acceptElem(depth, blockIdx, el, idx)) {
