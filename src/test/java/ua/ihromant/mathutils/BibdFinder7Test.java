@@ -30,8 +30,8 @@ import java.util.stream.Stream;
 public class BibdFinder7Test {
     private static final ObjectMapper om = new ObjectMapper();
 
-    private record State(int v, int k, int[][] design, FixBS[] filters, FixBS[] blackLists) {
-        private static State forDesign(int v, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
+    record State(int v, int k, int[][] design, FixBS[] filters, FixBS[] blackLists) {
+        static State forDesign(int v, FixBS baseFilter, int[][] baseDesign, int k, int blockIdx) {
             int maxDepth = baseDesign.length * k + 1;
             FixBS[] filters = new FixBS[maxDepth];
             FixBS[] blackLists = new FixBS[maxDepth];
@@ -105,7 +105,7 @@ public class BibdFinder7Test {
         }
     }
 
-    private static void calcCycles(State state, int depth, int idx, int blockIdx, Tst sink) {
+    static void calcCycles(State state, int depth, int idx, int blockIdx, Tst sink) {
         int v = state.v;
         int k = state.k;
         FixBS filter = state.filters[depth];
@@ -155,7 +155,7 @@ public class BibdFinder7Test {
         }
     }
 
-    private static void calcFirstCycles(State state, int depth, int idx, Tst sink) {
+    static void calcFirstCycles(State state, int depth, int idx, Tst sink) {
         int v = state.v;
         int k = state.k;
         FixBS filter = state.filters[depth];
@@ -181,7 +181,7 @@ public class BibdFinder7Test {
         }
     }
 
-    private static boolean isMinimalPrefix(int[] block, int len, int[] mul, int v, int[] mapped) {
+    static boolean isMinimalPrefix(int[] block, int len, int[] mul, int v, int[] mapped) {
         for (int m : mul) {
             for (int i = 0; i < len; i++) {
                 int val = (block[i] * m) % v;
@@ -269,7 +269,7 @@ public class BibdFinder7Test {
         return res;
     }
 
-    private static FixBS baseFilter(int v, int k) {
+    static FixBS baseFilter(int v, int k) {
         FixBS filter = new FixBS(v);
         int rest = v % (k * (k - 1));
         if (rest == k) {
@@ -358,8 +358,26 @@ public class BibdFinder7Test {
         return Arrays.stream(sp).map(p -> FixBS.of(v, Arrays.stream(p.split(", ")).mapToInt(Integer::parseInt).toArray())).collect(Collectors.toList());
     }
 
+    static List<int[]> findFirstBlocks(int v, int k, FixBS filter, int[] mul) {
+        List<int[]> res = new ArrayList<>();
+        int[] buf = new int[k];
+        State base = State.forDesign(v, filter, new int[1][k], k, 0);
+        calcFirstCycles(base, 1, 2, (design, idx) -> {
+            int[] block = design[0];
+            if (!isMinimalPrefix(block, idx, mul, v, buf)) {
+                return true;
+            }
+            if (idx != k) {
+                return false;
+            }
+            res.add(block.clone());
+            return true;
+        });
+        return res;
+    }
+
     @FunctionalInterface
-    private interface Tst {
+    interface Tst {
         boolean test(int[][] design, int idx);
     }
 
@@ -553,7 +571,7 @@ public class BibdFinder7Test {
         System.out.println("Results: " + counter.get() + ", time elapsed: " + (System.currentTimeMillis() - time));
     }
 
-    private int compare(int[][] design, int[][] candidate) {
+    static int compare(int[][] design, int[][] candidate) {
         for (int i = 0; i < design.length; i++) {
             int cmp = Combinatorics.compareArr(design[i], candidate[i]);
             if (cmp != 0) {
@@ -563,7 +581,7 @@ public class BibdFinder7Test {
         return 0;
     }
 
-    private static int[] minimalTuple(int[] tuple, int multiplier, int v, int len) {
+    static int[] minimalTuple(int[] tuple, int multiplier, int v, int len) {
         FixBS base = new FixBS(v);
         for (int i = 0; i < len; i++) {
             base.set((tuple[i] * multiplier) % v);
