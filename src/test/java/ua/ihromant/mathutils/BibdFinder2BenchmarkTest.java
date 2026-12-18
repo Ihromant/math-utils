@@ -119,62 +119,119 @@ public class BibdFinder2BenchmarkTest {
 
     private static List<int[]> findFirstBlocks(GroupTables gt, int k, FixBS filter, int[][] auths) {
         List<int[]> res = new ArrayList<>();
-        int[] mapped = new int[k];
-        int[] shifted = new int[k];
         State initial = State.forDesign(gt, filter, new int[1][k], k, 0);
-        if (isMinimalPrefix(initial.design[0], 2, auths, gt, mapped, shifted)) {
-            calcFirst(initial, 1, 2, auths, mapped, shifted, res);
+        int[][][] authsToSmall = buildAuthsToSmall(auths, gt.v, initial.design[0][1]);
+        int[] rel = new int[k];
+        int[] shifted = new int[k];
+        if (isMinimalPrefix(initial.design[0], 2, authsToSmall, gt, rel, shifted)) {
+            calcFirst(initial, 1, 2, authsToSmall, rel, shifted, res);
         }
         return res;
     }
 
-    private static void calcFirst(State state, int depth, int idx, int[][] auths,
-                                  int[] mapped, int[] shifted, List<int[]> out) {
+    private static int[][][] buildAuthsToSmall(int[][] auths, int v, int b1) {
+        int[] counts = new int[v];
+        for (int[] auth : auths) {
+            for (int d = 1; d < v; d++) {
+                if (auth[d] <= b1) {
+                    counts[d]++;
+                }
+            }
+        }
+        int[][][] res = new int[v][][];
+        for (int d = 1; d < v; d++) {
+            res[d] = new int[counts[d]][];
+            counts[d] = 0;
+        }
+        for (int[] auth : auths) {
+            for (int d = 1; d < v; d++) {
+                if (auth[d] <= b1) {
+                    res[d][counts[d]++] = auth;
+                }
+            }
+        }
+        return res;
+    }
+
+    private static void calcFirst(State state, int depth, int idx, int[][][] authsToSmall,
+                                  int[] rel, int[] shifted, List<int[]> out) {
+        FixBS filter = state.filters[depth];
         FixBS whiteList = state.whiteLists[depth];
         int[] block = state.design[0];
-        boolean last = idx == state.k - 1;
-        for (int el = whiteList.nextSetBit(block[idx - 1] + 1); el >= 0; el = whiteList.nextSetBit(el + 1)) {
+        int rem = state.k - idx - 1;
+        boolean last = rem == 0;
+        int start = block[idx - 1] + 1;
+        int maxEl = state.gt.v;
+        if (!last) {
+            int top = state.gt.v - 1;
+            for (int r = 0; r < rem && top >= start; r++) {
+                top = whiteList.previousSetBit(top) - 1;
+            }
+            if (top < start) {
+                return;
+            }
+            maxEl = top + 1;
+        }
+        int[][] op = state.gt.op;
+        int[] inv = state.gt.inv;
+        for (int el = whiteList.nextSetBit(start); el >= 0 && el < maxEl; el = whiteList.nextSetBit(el + 1)) {
+            if (idx == 2 && state.gt.abelian && op[block[1]][inv[el]] <= el) {
+                continue;
+            }
             if (last) {
                 block[idx] = el;
-                if (isMinimalPrefix(block, state.k, auths, state.gt, mapped, shifted)) {
+                if (isMinimalPrefix(block, state.k, authsToSmall, state.gt, rel, shifted)) {
                     out.add(block.clone());
                 }
             } else {
+                if (!hasEnoughSurvivors(whiteList, filter, op[inv[el]], el + 1, rem)) {
+                    continue;
+                }
                 if (state.acceptElem(depth, 0, el, idx)
-                        && isMinimalPrefix(block, idx + 1, auths, state.gt, mapped, shifted)) {
-                    calcFirst(state, depth + 1, idx + 1, auths, mapped, shifted, out);
+                        && isMinimalPrefix(block, idx + 1, authsToSmall, state.gt, rel, shifted)) {
+                    calcFirst(state, depth + 1, idx + 1, authsToSmall, rel, shifted, out);
                 }
             }
         }
     }
 
-    private static boolean isMinimalPrefix(int[] block, int len, int[][] auths, GroupTables gt,
-                                           int[] mapped, int[] shifted) {
+    private static boolean isMinimalPrefix(int[] block, int len, int[][][] authsToSmall, GroupTables gt,
+                                           int[] rel, int[] shifted) {
         int[][] op = gt.op;
         int[] invArr = gt.inv;
-        for (int[] auth : auths) {
-            for (int i = 0; i < len; i++) {
-                mapped[i] = auth[block[i]];
+        int b1 = block[1];
+        for (int s = 0; s < len; s++) {
+            int[] opInvS = op[invArr[block[s]]];
+            for (int m = 0; m < len; m++) {
+                rel[m] = opInvS[block[m]];
             }
-            for (int s = 0; s < len; s++) {
-                int[] opInv = op[invArr[mapped[s]]];
-                for (int i = 0; i < len; i++) {
-                    int val = opInv[mapped[i]];
-                    int j = i;
-                    while (j > 0 && shifted[j - 1] > val) {
-                        shifted[j] = shifted[j - 1];
-                        j--;
-                    }
-                    shifted[j] = val;
+            for (int i = 0; i < len; i++) {
+                if (i == s) {
+                    continue;
                 }
-                for (int t = 1; t < len; t++) {
-                    int d = shifted[t];
-                    int b = block[t];
-                    if (d != b) {
-                        if (d < b) {
-                            return false;
+                int d = rel[i];
+                for (int[] auth : authsToSmall[d]) {
+                    if (auth[d] < b1) {
+                        return false;
+                    }
+                    for (int m = 0; m < len; m++) {
+                        int val = auth[rel[m]];
+                        int j = m;
+                        while (j > 0 && shifted[j - 1] > val) {
+                            shifted[j] = shifted[j - 1];
+                            j--;
                         }
-                        break;
+                        shifted[j] = val;
+                    }
+                    for (int t = 1; t < len; t++) {
+                        int sv = shifted[t];
+                        int bv = block[t];
+                        if (sv != bv) {
+                            if (sv < bv) {
+                                return false;
+                            }
+                            break;
+                        }
                     }
                 }
             }
