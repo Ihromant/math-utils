@@ -880,48 +880,133 @@ public class BibdNonAbelianCliqueTest {
         }
     }
 
-    private static StabState[] getStabilizedAlt(int k, Group table) {
+    private static StabState[] getStabilizedAlt(int k, TableGroup table) {
         List<SubGroup> sgs = table.subGroups();
         int ord = table.order();
+        int[][] op = table.table();
+        int[] inv = table.inverses();
         int[] trivial = IntStream.range(0, ord).toArray();
         int[] suitable = IntStream.rangeClosed(2, k).filter(i -> k % i == 0 && ord % i == 0).toArray();
         List<StabState> states = new ArrayList<>();
         for (int sOrd : suitable) {
+            int m = k / sOrd;
             List<SubGroup> subs = sgs.stream().filter(sg -> sg.order() == sOrd).toList();
             for (SubGroup sg : subs) {
                 FixBS[] cosets = sg.rightCosets();
-                FixBS[] arr = new FixBS[k / sOrd];
-                arr[0] = cosets[0];
-                findStab(cosets, arr, 1, 1, a -> {
-                    FixBS block = new FixBS(ord);
-                    for (FixBS f : a) {
-                        block.or(f);
+                FixBS hSet = cosets[0];
+                if (m == 1) {
+                    states.add(StabState.fromBlock(table, k, hSet));
+                    continue;
+                }
+                int[] hElems = new int[sOrd];
+                int hPos = 0;
+                for (int h = hSet.nextSetBit(0); h >= 0; h = hSet.nextSetBit(h + 1)) {
+                    hElems[hPos++] = h;
+                }
+                FixBS baseFilter = hSet.copy();
+                baseFilter.clear(0);
+
+                // Unary filter: keep only cosets Hx with |Δ(H ∪ Hx)| == 4*sOrd - 2
+                int maxC = cosets.length - 1;
+                FixBS[] survCosets = new FixBS[maxC];
+                FixBS[] survInv = new FixBS[maxC];
+                FixBS[] survSelf = new FixBS[maxC];
+                int[] survRep = new int[maxC];
+                int[] survRepInv = new int[maxC];
+                int n = 0;
+                int exp2 = 4 * sOrd - 2;
+                FixBS tmp = new FixBS(ord);
+                for (int ci = 1; ci < cosets.length; ci++) {
+                    FixBS c = cosets[ci];
+                    int x = c.nextSetBit(0);
+                    int xInv = inv[x];
+                    int[] opInvX = op[xInv];
+                    FixBS dSelf = new FixBS(ord);
+                    for (int hi = 1; hi < sOrd; hi++) {
+                        dSelf.set(op[opInvX[hElems[hi]]][x]);
                     }
-                    FixBS filter = new FixBS(ord);
-                    for (int i = block.nextSetBit(0); i >= 0; i = block.nextSetBit(i + 1)) {
-                        for (int j = block.nextSetBit(i + 1); j >= 0; j = block.nextSetBit(j + 1)) {
-                            filter.set(table.op(table.inv(i), j));
-                            filter.set(table.op(table.inv(j), i));
-                        }
+                    if (dSelf.intersects(baseFilter)) {
+                        continue;
                     }
-                    if (filter.cardinality() == k * (k - 1) / sOrd
-                            && block.equals(minimalTuple(block, trivial, table))) {
-                        states.add(StabState.fromBlock(table, k, block));
+                    FixBS cInv = new FixBS(ord);
+                    for (int h : hElems) {
+                        cInv.set(opInvX[h]);
                     }
-                });
+                    tmp.copyFrom(baseFilter);
+                    tmp.or(dSelf);
+                    tmp.or(c);
+                    tmp.or(cInv);
+                    if (tmp.cardinality() != exp2) {
+                        continue;
+                    }
+                    survCosets[n] = c;
+                    survInv[n] = cInv;
+                    survSelf[n] = dSelf;
+                    survRep[n] = x;
+                    survRepInv[n] = xInv;
+                    n++;
+                }
+                if (n < m - 1) {
+                    continue;
+                }
+                FixBS[] filters = new FixBS[m];
+                for (int d = 0; d < m; d++) {
+                    filters[d] = new FixBS(ord);
+                }
+                filters[0].copyFrom(baseFilter);
+                int[] chosen = new int[m];
+                findStab(1, 0, m, n, sOrd, hSet, hElems, survCosets, survInv, survSelf, survRep, survRepInv,
+                        filters, chosen, table, op, trivial, k, states);
             }
         }
         return states.toArray(StabState[]::new);
     }
 
-    private static void findStab(FixBS[] cosets, FixBS[] arr, int from, int idx, Consumer<FixBS[]> cons) {
-        if (idx == arr.length) {
-            cons.accept(arr);
-            return;
-        }
-        for (int i = from; i < cosets.length; i++) {
-            arr[idx] = cosets[i];
-            findStab(cosets, arr, i + 1, idx + 1, cons);
+    private static void findStab(int depth, int from, int m, int n, int sOrd, FixBS hSet, int[] hElems,
+                                 FixBS[] survCosets, FixBS[] survInv, FixBS[] survSelf,
+                                 int[] survRep, int[] survRepInv, FixBS[] filters, int[] chosen,
+                                 TableGroup table, int[][] op, int[] trivial, int k, List<StabState> states) {
+        FixBS prevFilter = filters[depth - 1];
+        FixBS nextFilter = filters[depth];
+        int expCard = (depth + 1) * ((depth + 1) * sOrd - 1);
+        int limit = n - (m - 1 - depth);
+        for (int i = from; i < limit; i++) {
+            if (depth > 1 && (prevFilter.intersects(survSelf[i])
+                    || prevFilter.intersects(survCosets[i])
+                    || prevFilter.intersects(survInv[i]))) {
+                continue;
+            }
+            nextFilter.copyFrom(prevFilter);
+            nextFilter.or(survSelf[i]);
+            nextFilter.or(survCosets[i]);
+            nextFilter.or(survInv[i]);
+            int x = survRep[i];
+            int[] opInvX = op[survRepInv[i]];
+            for (int d = 1; d < depth; d++) {
+                int p = chosen[d];
+                int xp = survRep[p];
+                int[] opInvXp = op[survRepInv[p]];
+                for (int h : hElems) {
+                    nextFilter.set(op[opInvXp[h]][x]);
+                    nextFilter.set(op[opInvX[h]][xp]);
+                }
+            }
+            if (nextFilter.cardinality() != expCard) {
+                continue;
+            }
+            chosen[depth] = i;
+            if (depth == m - 1) {
+                FixBS block = hSet.copy();
+                for (int d = 1; d < m; d++) {
+                    block.or(survCosets[chosen[d]]);
+                }
+                if (block.equals(minimalTuple(block, trivial, table))) {
+                    states.add(StabState.fromBlock(table, k, block));
+                }
+            } else {
+                findStab(depth + 1, i + 1, m, n, sOrd, hSet, hElems, survCosets, survInv, survSelf,
+                        survRep, survRepInv, filters, chosen, table, op, trivial, k, states);
+            }
         }
     }
 }
