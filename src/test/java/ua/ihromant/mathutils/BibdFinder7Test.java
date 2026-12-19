@@ -107,10 +107,10 @@ public class BibdFinder7Test {
 
     static void calcCycles(State state, int depth, int idx, int blockIdx, Tst sink) {
         int v = state.v;
-        int k = state.k;
         FixBS filter = state.filters[depth];
         FixBS blackList = state.blackLists[depth];
         int[] currBlock = state.design[blockIdx];
+        int k = currBlock.length;
         int nextVal = currBlock[idx - 1] + 1;
         boolean first = idx == 2;
         int midCnt = k - idx - 1;

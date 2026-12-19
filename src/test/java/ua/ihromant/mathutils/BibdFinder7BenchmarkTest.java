@@ -352,4 +352,144 @@ public class BibdFinder7BenchmarkTest {
             unique.add(Arrays.stream(minimal).map(arr -> FixBS.of(v, arr)).toList());
         }
     }
+
+    @Test
+    public void benchMultiOrbitV2() {
+        run39WithFullBlock();
+        run64Merged16();
+    }
+
+    private void run39WithFullBlock() {
+        int v = 39;
+        FixBS filter = new FixBS(v);
+        filter.set(13);
+        filter.set(26);
+        int[][] design = new int[5][];
+        design[0] = new int[]{0, 3, 9, 27}; // unique (13,4,1) DS in 3*Z_39
+        for (int i = 1; i < 5; i++) {
+            design[i] = new int[3];
+        }
+        long t0 = System.nanoTime();
+        AtomicInteger raw = new AtomicInteger();
+        BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, 4, 1);
+        BibdFinder7Test.calcCycles(initial, 1, 2, 1, (des, blockIdx) -> {
+            if (!hasAllResidues(des[blockIdx], 3)) {
+                return true;
+            }
+            if (blockIdx + 1 != 5) {
+                return false;
+            }
+            if (raw.incrementAndGet() <= 3) {
+                System.out.println("  v=39 found: " + Arrays.deepToString(des));
+            }
+            return true;
+        });
+        System.out.printf("v=39, k=4 (39+3*4+1=52) | raw=%d | time=%.2fs%n",
+                raw.get(), (System.nanoTime() - t0) / 1e9);
+    }
+
+    private void run64Merged16() {
+        int v = 64;
+        FixBS filter = new FixBS(v);
+        filter.set(16);
+        filter.set(32);
+        filter.set(48);
+        int[] mul = Combinatorics.multipliers(v);
+        long t0 = System.nanoTime();
+        List<int[]> firstBlocks = new ArrayList<>();
+        int[] buf = new int[4];
+        BibdFinder7Test.State init = BibdFinder7Test.State.forDesign(v, filter, new int[1][4], 4, 0);
+        BibdFinder7Test.calcFirstCycles(init, 1, 2, (des, idx) -> {
+            int[] block = des[0];
+            if (!BibdFinder7Test.isMinimalPrefix(block, idx, mul, v, buf)) {
+                return true;
+            }
+            if (idx != 4) {
+                return false;
+            }
+            if (hasAllResidues(block, 16)) {
+                firstBlocks.add(block.clone());
+            }
+            return true;
+        });
+        long t1 = System.nanoTime();
+        AtomicInteger raw = new AtomicInteger();
+        AtomicInteger valid = new AtomicInteger();
+        firstBlocks.parallelStream().forEach(fst -> {
+            int[][] design = new int[5][4];
+            System.arraycopy(fst, 0, design[0], 0, 4);
+            BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, 4, 1);
+            BibdFinder7Test.calcCycles(initial, 1, 2, 1, (des, blockIdx) -> {
+                if (!hasAllResidues(des[blockIdx], 16)) {
+                    return true;
+                }
+                if (blockIdx + 1 != 5) {
+                    return false;
+                }
+                raw.incrementAndGet();
+                if (canPartitionMod16(des) && valid.incrementAndGet() <= 3) {
+                    System.out.println("  v=64 merged found: " + Arrays.deepToString(des));
+                }
+                return true;
+            });
+        });
+        long t2 = System.nanoTime();
+        System.out.printf("v=64, k=5 (64+16+4+1=85) | firstBlocks=%d (%.2fs) | raw=%d | valid=%d | search=%.2fs%n",
+                firstBlocks.size(), (t1 - t0) / 1e9, raw.get(), valid.get(), (t2 - t1) / 1e9);
+    }
+
+    private static boolean canPartitionMod16(int[][] des) {
+        int[] masks = new int[5];
+        boolean[] isMod4 = new boolean[5];
+        for (int i = 0; i < 5; i++) {
+            isMod4[i] = hasAllResidues(des[i], 4);
+            int m = 0;
+            for (int x : des[i]) {
+                m |= 1 << (x & 15);
+            }
+            masks[i] = m;
+        }
+        for (int skip = 0; skip < 5; skip++) {
+            if (!isMod4[skip]) {
+                continue;
+            }
+            int[] rem = new int[4];
+            int p = 0;
+            for (int i = 0; i < 5; i++) {
+                if (i != skip) {
+                    rem[p++] = masks[i];
+                }
+            }
+            if (tile16(rem, 1, rem[0])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean tile16(int[] rem, int idx, int used) {
+        if (idx == 4) {
+            return used == 0xFFFF;
+        }
+        int base = rem[idx];
+        for (int s = 0; s < 16; s++) {
+            int shifted = ((base << s) | (base >>> (16 - s))) & 0xFFFF;
+            if ((used & shifted) == 0 && tile16(rem, idx + 1, used | shifted)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAllResidues(int[] block, int mod) {
+        int mask = 0;
+        for (int val : block) {
+            int bit = 1 << (val % mod);
+            if ((mask & bit) != 0) {
+                return false;
+            }
+            mask |= bit;
+        }
+        return true;
+    }
 }
