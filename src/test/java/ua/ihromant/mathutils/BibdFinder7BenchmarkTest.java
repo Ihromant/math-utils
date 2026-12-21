@@ -84,84 +84,13 @@ public class BibdFinder7BenchmarkTest {
     }
 
     @Test
-    public void bench145Other() {
-        runOtherBenchmark(new BenchCase(145, 6, -1));
-    }
-
-    @Test
-    public void bench169Winner() {
-        int v = 169;
-        int k = 7;
-        int blocksNeeded = (v - 1) / (k * (k - 1));
-        FixBS filter = new FixBS(v);
-        filter.set(0);
-
-        int[] winner = {0, 1, 3, 11, 48, 65, 83};
-        long t0 = System.nanoTime();
-        AtomicInteger rawCount = new AtomicInteger();
-        BibdFinder7Test.Tst consumer = (design, blockIdx) -> {
-            if (blockIdx + 1 == blocksNeeded) {
-                rawCount.incrementAndGet();
-                System.out.println(Arrays.deepToString(design));
-                return true;
-            }
-            return false;
-        };
-
-        int[][] design = new int[blocksNeeded][k];
-        System.arraycopy(winner, 0, design[0], 0, k);
-        BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, k, 1);
-        BibdFinder7Test.calcCycles(initial, 1, 2, 1, consumer);
-
-        double searchSec = (System.nanoTime() - t0) / 1e9;
-        System.out.printf("v=%d, k=%d winner | raw=%d | search=%.2fs%n", v, k, rawCount.get(), searchSec);
+    public void bench145OtherSample() {
+        runOtherSampleBenchmark(145, 6, 100);
     }
 
     @Test
     public void bench169Sample() {
-        int v = 169;
-        int k = 7;
-        int blocksNeeded = (v - 1) / (k * (k - 1));
-        FixBS filter = new FixBS(v);
-        filter.set(0);
-        int[] multipliers = Combinatorics.multipliers(v);
-
-        long t0 = System.nanoTime();
-        List<int[]> firstBlocks = BibdFinder7Test.findFirstBlocks(v, k, filter, multipliers);
-        double firstSec = (System.nanoTime() - t0) / 1e9;
-
-        int sampleSize = Math.min(1000, firstBlocks.size());
-        List<int[]> pool = new ArrayList<>(firstBlocks);
-        Random rnd = new Random(42);
-        List<int[]> sample = new ArrayList<>(sampleSize);
-        for (int i = 0; i < sampleSize; i++) {
-            int j = i + rnd.nextInt(pool.size() - i);
-            int[] picked = pool.get(j);
-            pool.set(j, pool.get(i));
-            sample.add(picked);
-        }
-
-        long t1 = System.nanoTime();
-        AtomicInteger rawCount = new AtomicInteger();
-        BibdFinder7Test.Tst consumer = (design, blockIdx) -> {
-            if (blockIdx + 1 == blocksNeeded) {
-                rawCount.incrementAndGet();
-                return true;
-            }
-            return false;
-        };
-
-        sample.parallelStream().forEach(init -> {
-            int[][] design = new int[blocksNeeded][k];
-            System.arraycopy(init, 0, design[0], 0, k);
-            BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, k, 1);
-            BibdFinder7Test.calcCycles(initial, 1, 2, 1, consumer);
-        });
-
-        double searchSec = (System.nanoTime() - t1) / 1e9;
-        System.out.printf("v=%d, k=%d sample=%d/%d (firstBlocks=%.2fs) | raw=%d | search=%.2fs | estFull=%.1fh%n",
-                v, k, sample.size(), firstBlocks.size(), firstSec, rawCount.get(), searchSec,
-                searchSec * firstBlocks.size() / sample.size() / 3600.0);
+        runSampleBenchmark(169, 7, 1000);
     }
 
     private void runBenchmark(BenchCase c) {
@@ -226,33 +155,7 @@ public class BibdFinder7BenchmarkTest {
         int[] multipliers = Combinatorics.multipliers(v);
 
         long t0 = System.nanoTime();
-        List<int[]> firstBlocks = new ArrayList<>();
-        int[] buf = new int[k - 1];
-        BibdFinder7Test.State init = BibdFinder7Test.State.forDesign(v, filter, new int[1][k - 1], k - 1, 0);
-        BibdFinder7Test.calcFirstCycles(init, 1, 2, (design, idx) -> {
-            int[] block = design[0];
-            if (!BibdFinder7Test.isMinimalPrefix(block, idx, multipliers, v, buf)) {
-                return true;
-            }
-            if (idx != k - 1) {
-                return false;
-            }
-            FixBS restsK = new FixBS(k);
-            FixBS restsK1 = new FixBS(k);
-            for (int val : block) {
-                restsK.set(val % k);
-                restsK1.set(val % (k - 1));
-            }
-            if (rest == 0) {
-                if (restsK.cardinality() != k - 1 && restsK1.cardinality() != k - 1) {
-                    return true;
-                }
-            } else if (restsK1.cardinality() != k - 1) {
-                return true;
-            }
-            firstBlocks.add(block.clone());
-            return true;
-        });
+        List<int[]> firstBlocks = findOtherFirstBlocks(v, k, rest, filter, multipliers);
         long t1 = System.nanoTime();
 
         AtomicInteger rawCount = new AtomicInteger();
@@ -287,6 +190,133 @@ public class BibdFinder7BenchmarkTest {
             assertEquals(c.expectedUnique(), unique.size(),
                     "Unique difference families mismatch for other v=" + v + ", k=" + k);
         }
+    }
+
+    private void runSampleBenchmark(int v, int k, int sampleSize) {
+        int blocksNeeded = v / k / (k - 1);
+        FixBS filter = BibdFinder7Test.baseFilter(v, k);
+        int[] multipliers = Combinatorics.multipliers(v);
+
+        long t0 = System.nanoTime();
+        List<int[]> firstBlocks = BibdFinder7Test.findFirstBlocks(v, k, filter, multipliers);
+        long t1 = System.nanoTime();
+
+        List<int[]> sample = sampleFirstBlocks(firstBlocks, sampleSize);
+
+        long t2 = System.nanoTime();
+        AtomicInteger rawCount = new AtomicInteger();
+        BibdFinder7Test.Tst consumer = (_, blockIdx) -> {
+            if (blockIdx + 1 == blocksNeeded) {
+                rawCount.incrementAndGet();
+                return true;
+            }
+            return false;
+        };
+
+        sample.parallelStream().forEach(init -> {
+            int[][] design = new int[blocksNeeded][k];
+            System.arraycopy(init, 0, design[0], 0, k);
+            if (blocksNeeded == 1) {
+                rawCount.incrementAndGet();
+            } else {
+                BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, k, 1);
+                BibdFinder7Test.calcCycles(initial, 1, 2, 1, consumer);
+            }
+        });
+        long t3 = System.nanoTime();
+
+        double searchSec = (t3 - t2) / 1e9;
+        double estFullSec = searchSec * firstBlocks.size() / sample.size();
+        System.out.printf("v=%d, k=%d | firstBlocks=%d (%.2fs) | sample=%d | raw=%d | search=%.2fs | estFull=%.1fs (%.1f min)%n",
+                v, k, firstBlocks.size(), (t1 - t0) / 1e9,
+                sample.size(), rawCount.get(),
+                searchSec, estFullSec, estFullSec / 60.0);
+    }
+
+    private void runOtherSampleBenchmark(int v, int k, int sampleSize) {
+        int rest = v % (k * (k - 1));
+        if (rest != 0 && rest != (k - 1) * (k - 1)) {
+            throw new IllegalArgumentException("Unsupported rest=" + rest + " for v=" + v + ", k=" + k);
+        }
+        int blocksNeeded = (v + k) / k / (k - 1);
+        FixBS filter = BibdFinder7Test.baseFilter(v, k);
+        int[] multipliers = Combinatorics.multipliers(v);
+
+        long t0 = System.nanoTime();
+        List<int[]> firstBlocks = findOtherFirstBlocks(v, k, rest, filter, multipliers);
+        long t1 = System.nanoTime();
+
+        List<int[]> sample = sampleFirstBlocks(firstBlocks, sampleSize);
+
+        long t2 = System.nanoTime();
+        AtomicInteger rawCount = new AtomicInteger();
+        BibdFinder7Test.Tst consumer = (_, blockIdx) -> {
+            if (blockIdx + 1 == blocksNeeded) {
+                rawCount.incrementAndGet();
+                return true;
+            }
+            return false;
+        };
+
+        sample.parallelStream().forEach(fst -> {
+            int[][] design = new int[blocksNeeded][k];
+            design[0] = fst.clone();
+            BibdFinder7Test.State initial = BibdFinder7Test.State.forDesign(v, filter, design, k, 1);
+            BibdFinder7Test.calcCycles(initial, 1, 2, 1, consumer);
+        });
+        long t3 = System.nanoTime();
+
+        double searchSec = (t3 - t2) / 1e9;
+        double estFullSec = searchSec * firstBlocks.size() / sample.size();
+        System.out.printf("other v=%d, k=%d (rest=%d) | firstBlocks=%d (%.2fs) | sample=%d | raw=%d | search=%.2fs | estFull=%.1fs (%.1f min)%n",
+                v, k, rest, firstBlocks.size(), (t1 - t0) / 1e9,
+                sample.size(), rawCount.get(),
+                searchSec, estFullSec, estFullSec / 60.0);
+    }
+
+    private static List<int[]> sampleFirstBlocks(List<int[]> firstBlocks, int sampleSize) {
+        int n = Math.min(sampleSize, firstBlocks.size());
+        List<int[]> pool = new ArrayList<>(firstBlocks);
+        Random rnd = new Random(42);
+        List<int[]> sample = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            int j = i + rnd.nextInt(pool.size() - i);
+            int[] picked = pool.get(j);
+            pool.set(j, pool.get(i));
+            sample.add(picked);
+        }
+        return sample;
+    }
+
+    private static List<int[]> findOtherFirstBlocks(int v, int k, int rest, FixBS filter, int[] multipliers) {
+        List<int[]> firstBlocks = new ArrayList<>();
+        int[] buf = new int[k - 1];
+        BibdFinder7Test.State init = BibdFinder7Test.State.forDesign(v, filter, new int[1][k - 1], k - 1, 0);
+        BibdFinder7Test.calcFirstCycles(init, 1, 2, (design, idx) -> {
+            int[] block = design[0];
+            if (!BibdFinder7Test.isMinimalPrefix(block, idx, multipliers, v, buf)) {
+                return true;
+            }
+            if (idx != k - 1) {
+                return false;
+            }
+            FixBS restsK = new FixBS(k);
+            FixBS restsK1 = new FixBS(k);
+            for (int val : block) {
+                restsK.set(val % k);
+                restsK1.set(val % (k - 1));
+            }
+            if (rest == 0) {
+                if (restsK.cardinality() != k - 1 && restsK1.cardinality() != k - 1) {
+                    return true;
+                }
+            } else if (restsK1.cardinality() != k - 1) {
+                return true;
+            }
+            firstBlocks.add(block.clone());
+            return true;
+        });
+        return firstBlocks;
     }
 
     private static void addRefined(int[][] bDes, int v, int k, int[] multipliers, Set<List<FixBS>> unique) {
