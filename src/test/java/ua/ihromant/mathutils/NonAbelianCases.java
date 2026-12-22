@@ -65,7 +65,7 @@ public final class NonAbelianCases {
             new Case(126, 9, 6, 0, 0, 0),      // C7 : (C3 x S3)
             //new Case(126, 10, 6, 0, -1, 900),  // C6 x (C7 : C3)
             new Case(126, 11, 6, 0, 0, 0),     // C3 x C3 x D14
-            new Case(126, 12, 6, 0, -1, 74),   // C21 x S3
+            new Case(126, 12, 6, 0, 74, 74),   // C21 x S3
             new Case(126, 13, 6, 0, 0, 0),     // C3 x D42
             new Case(126, 14, 6, 0, 0, 0),     // C7 x ((C3 x C3) : C2)
             new Case(126, 15, 6, 0, 0, 0)      // (C3 x C3) : D14

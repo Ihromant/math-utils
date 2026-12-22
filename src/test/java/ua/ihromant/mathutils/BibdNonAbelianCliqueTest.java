@@ -180,6 +180,7 @@ public class BibdNonAbelianCliqueTest {
         if (initial.isEmpty()) {
             return;
         }
+        FixBS[][] sqMask = buildSqMask(table);
         List<FirstBlockTask> tasks = Collections.synchronizedList(new ArrayList<>());
         initial.stream().parallel().forEach(ic -> {
             StabState[] lst = ic.lst;
@@ -193,7 +194,7 @@ public class BibdNonAbelianCliqueTest {
                 cons.accept(base);
                 return;
             }
-            FullState firstState = FullState.forFirstBlock(table, ftr, k);
+            FullState firstState = FullState.forFirstBlock(table, sqMask, ftr, k);
             if (firstState == null) {
                 return;
             }
@@ -214,7 +215,7 @@ public class BibdNonAbelianCliqueTest {
         });
         long t2 = System.nanoTime();
         tasks.stream().parallel().forEach(task -> {
-            FullState state = FullState.forRemaining(table, task.baseFilter, task.firstBlock, task.bn, k);
+            FullState state = FullState.forRemaining(table, sqMask, task.baseFilter, task.firstBlock, task.bn, k);
             if (state != null) {
                 searchFull(state, 1, 2, 1, des ->
                         emitIfCanonical(table, task.ic.lst, des, task.ic.stab, trivial, cons));
@@ -383,6 +384,36 @@ public class BibdNonAbelianCliqueTest {
         return Arrays.copyOf(stab, cnt);
     }
 
+    private static FixBS[][] buildSqMask(TableGroup table) {
+        int ord = table.order();
+        int[][] op = table.table();
+        int[] inv = table.inverses();
+        int[][] sqRoots = table.squareRoots();
+        FixBS[][] sqMask = new FixBS[ord][ord];
+        for (int a = 0; a < ord; a++) {
+            int[] opA = op[a];
+            int[] opInvA = op[inv[a]];
+            for (int b = a + 1; b < ord; b++) {
+                int[] r1 = sqRoots[opInvA[b]];
+                int[] r2 = sqRoots[op[inv[b]][a]];
+                if (r1.length == 0 && r2.length == 0) {
+                    continue;
+                }
+                FixBS mask = new FixBS(ord);
+                for (int rt : r1) {
+                    mask.set(opA[rt]);
+                }
+                int[] opB = op[b];
+                for (int rt : r2) {
+                    mask.set(opB[rt]);
+                }
+                sqMask[a][b] = mask;
+                sqMask[b][a] = mask;
+            }
+        }
+        return sqMask;
+    }
+
     private static boolean isMinimalInOrbit(int idx, int[] stabAuthIdx, int[][] authOnStab) {
         for (int a : stabAuthIdx) {
             if (authOnStab[a][idx] < idx) {
@@ -400,9 +431,9 @@ public class BibdNonAbelianCliqueTest {
         return res;
     }
 
-    private record FullState(TableGroup table, int k, int[][] design,
+    private record FullState(TableGroup table, FixBS[][] sqMask, int k, int[][] design,
                              FixBS[] filters, FixBS[] whiteLists, int[][] cands) {
-        static FullState forFirstBlock(TableGroup table, FixBS baseFilter, int k) {
+        static FullState forFirstBlock(TableGroup table, FixBS[][] sqMask, FixBS baseFilter, int k) {
             int ord = table.order();
             FixBS[] filters = new FixBS[k];
             FixBS[] whiteLists = new FixBS[k];
@@ -418,11 +449,11 @@ public class BibdNonAbelianCliqueTest {
             if (fst < 0) {
                 return null;
             }
-            FullState state = new FullState(table, k, new int[1][k], filters, whiteLists, cands);
+            FullState state = new FullState(table, sqMask, k, new int[1][k], filters, whiteLists, cands);
             return state.acceptElem(0, 0, fst, 1) ? state : null;
         }
 
-        static FullState forRemaining(TableGroup table, FixBS baseFilter, int[] firstBlock, int bn, int k) {
+        static FullState forRemaining(TableGroup table, FixBS[][] sqMask, FixBS baseFilter, int[] firstBlock, int bn, int k) {
             int ord = table.order();
             int maxDepth = (bn - 1) * k + 1;
             FixBS[] filters = new FixBS[maxDepth];
@@ -452,7 +483,7 @@ public class BibdNonAbelianCliqueTest {
             if (fst < 0) {
                 return null;
             }
-            FullState state = new FullState(table, k, design, filters, whiteLists, cands);
+            FullState state = new FullState(table, sqMask, k, design, filters, whiteLists, cands);
             return state.acceptElem(0, 1, fst, 1) ? state : null;
         }
 
@@ -465,22 +496,17 @@ public class BibdNonAbelianCliqueTest {
             newWhiteList.copyFrom(whiteLists[depth]);
             int[][] op = table.table();
             int[] inv = table.inverses();
-            int[][] sqRoots = table.squareRoots();
-            int invEl = inv[el];
-            int[] opEl = op[el];
-            int[] opInvEl = op[invEl];
+            int[] opInvEl = op[inv[el]];
+            FixBS[] sqEl = sqMask[el];
             for (int i = 0; i < idx; i++) {
                 int val = block[i];
                 int diff = op[inv[val]][el];
                 int outDiff = opInvEl[val];
                 newFilter.set(diff);
                 newFilter.set(outDiff);
-                int[] opVal = op[val];
-                for (int rt : sqRoots[diff]) {
-                    newWhiteList.clear(opVal[rt]);
-                }
-                for (int rt : sqRoots[outDiff]) {
-                    newWhiteList.clear(opEl[rt]);
+                FixBS sm = sqEl[val];
+                if (sm != null) {
+                    newWhiteList.andNot(sm);
                 }
                 for (int j = 0; j < idx; j++) {
                     int[] opNv = op[block[j]];
