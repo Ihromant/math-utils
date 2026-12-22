@@ -57,6 +57,20 @@ public final class NonAbelianCases {
             new Case(126, 2, 6, 0, 33, 33)     // C2 x (C7 : C9), v=126, k=6
     );
 
+    public static final List<Case> UNITALS = List.of(
+            //new Case(125, 4, 6, 1, 29, 29),    // C25 : C5, v=126, k=6
+            new Case(126, 4, 6, 0, 0, 0),      // C9 x D14
+            new Case(126, 5, 6, 0, 0, 0),      // D126
+            //new Case(126, 8, 6, 0, 129, 129),  // S3 x (C7 : C3)
+            new Case(126, 9, 6, 0, 0, 0),      // C7 : (C3 x S3)
+            //new Case(126, 10, 6, 0, -1, 900),  // C6 x (C7 : C3)
+            new Case(126, 11, 6, 0, 0, 0),     // C3 x C3 x D14
+            new Case(126, 12, 6, 0, -1, 74),   // C21 x S3
+            new Case(126, 13, 6, 0, 0, 0),     // C3 x D42
+            new Case(126, 14, 6, 0, 0, 0),     // C7 x ((C3 x C3) : C2)
+            new Case(126, 15, 6, 0, 0, 0)      // (C3 x C3) : D14
+    );
+
     public static void runSuite(String label, List<Case> cases, Solver solver) throws IOException {
         double totalSec = 0;
         for (Case c : cases) {

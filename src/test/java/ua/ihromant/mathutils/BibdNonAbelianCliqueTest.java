@@ -37,6 +37,11 @@ public class BibdNonAbelianCliqueTest {
         NonAbelianCases.runSuite("Clique", NonAbelianCases.HEAVY, BibdNonAbelianCliqueTest::solve);
     }
 
+    @Test
+    public void benchUnitals() throws IOException {
+        NonAbelianCases.runSuite("Clique", NonAbelianCases.UNITALS, BibdNonAbelianCliqueTest::solve);
+    }
+
     private record InitialClique(StabState[] lst, int[][] stab) {}
 
     private record FirstBlockTask(InitialClique ic, FixBS baseFilter, int bn, int[] firstBlock) {}
