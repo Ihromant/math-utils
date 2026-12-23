@@ -87,11 +87,10 @@ public class Applicator7Test {
                 int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
                         + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
-                if (stab.length == 0 || !notExcluded.isEmpty()) {
-                    System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
+                if (!notExcluded.isEmpty()) {
+                    System.out.println("Excluded due to not covering");
                     continue;
                 }
-                Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
                 BiConsumer<State1[], NSState[]> fCons = (sts, nst) -> {
                     Liner l = new Liner(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
                             Arrays.stream(nst).flatMap(st -> space.blocks(st.block()))).toArray(int[][]::new));
@@ -99,25 +98,35 @@ public class Applicator7Test {
                             + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
                 };
                 List<List<State1>> init = new ArrayList<>();
-                JNauty.instance().cliques(g, queue.size(), v, a -> {
-                    FixBS arr = new FixBS(a);
-                    List<State1> states = new ArrayList<>();
-                    FixBS diffSet = new FixBS(space.diffLength());
-                    for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
-                        State1 st = stab[i];
-                        states.add(st);
-                        diffSet.or(st.diffSet());
-                    }
-                    int card = diffSet.cardinality();
-                    if ((space.diffLength() - card) % (k * k - k) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
-                        return;
-                    }
-                    if (card == space.diffLength()) {
-                        fCons.accept(states.toArray(State1[]::new), new NSState[0]);
-                        return;
-                    }
-                    init.add(states);
-                });
+                if (evenDiffs.isEmpty() && space.diffLength() % (k * k - k) == 0) {
+                    init.add(List.of());
+                }
+                if (stab.length > 0) {
+                    Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
+                    JNauty.instance().cliques(g, Math.max(1, queue.size()), v, a -> {
+                        FixBS arr = new FixBS(a);
+                        List<State1> states = new ArrayList<>();
+                        FixBS diffSet = new FixBS(space.diffLength());
+                        for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
+                            State1 st = stab[i];
+                            states.add(st);
+                            diffSet.or(st.diffSet());
+                        }
+                        int card = diffSet.cardinality();
+                        if ((space.diffLength() - card) % (k * k - k) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
+                            return;
+                        }
+                        if (card == space.diffLength()) {
+                            fCons.accept(states.toArray(State1[]::new), new NSState[0]);
+                            return;
+                        }
+                        init.add(states);
+                    });
+                }
+                if (init.isEmpty()) {
+                    System.out.println("Excluded due to stab empty");
+                    continue;
+                }
                 System.out.println("Init " + init.size());
                 AtomicInteger ai = new AtomicInteger();
                 init.parallelStream().forEach(states -> {
@@ -193,11 +202,10 @@ public class Applicator7Test {
                 int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
                         + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
-                if (stab.length == 0 || !notExcluded.isEmpty()) {
-                    System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
+                if (!notExcluded.isEmpty()) {
+                    System.out.println("Excluded due to not covering");
                     continue;
                 }
-                Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
                 BiConsumer<State1[], NSState[]> fCons = (sts, nst) -> {
                     Liner l = new Liner(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
                             Arrays.stream(nst).flatMap(st -> space.blocks(st.block()))).toArray(int[][]::new));
@@ -205,25 +213,35 @@ public class Applicator7Test {
                             + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
                 };
                 List<List<State1>> init = new ArrayList<>();
-                JNauty.instance().cliques(g, queue.size(), v, a -> {
-                    FixBS arr = new FixBS(a);
-                    List<State1> states = new ArrayList<>();
-                    FixBS diffSet = new FixBS(space.diffLength());
-                    for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
-                        State1 st = stab[i];
-                        states.add(st);
-                        diffSet.or(st.diffSet());
-                    }
-                    int card = diffSet.cardinality();
-                    if ((space.diffLength() - card) % (k * k - k) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
-                        return;
-                    }
-                    if (card == space.diffLength()) {
-                        fCons.accept(states.toArray(State1[]::new), new NSState[0]);
-                        return;
-                    }
-                    init.add(states);
-                });
+                if (evenDiffs.isEmpty() && space.diffLength() % (k * k - k) == 0) {
+                    init.add(List.of());
+                }
+                if (stab.length > 0) {
+                    Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
+                    JNauty.instance().cliques(g, Math.max(1, queue.size()), v, a -> {
+                        FixBS arr = new FixBS(a);
+                        List<State1> states = new ArrayList<>();
+                        FixBS diffSet = new FixBS(space.diffLength());
+                        for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
+                            State1 st = stab[i];
+                            states.add(st);
+                            diffSet.or(st.diffSet());
+                        }
+                        int card = diffSet.cardinality();
+                        if ((space.diffLength() - card) % (k * k - k) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
+                            return;
+                        }
+                        if (card == space.diffLength()) {
+                            fCons.accept(states.toArray(State1[]::new), new NSState[0]);
+                            return;
+                        }
+                        init.add(states);
+                    });
+                }
+                if (init.isEmpty()) {
+                    System.out.println("Excluded due to stab empty");
+                    continue;
+                }
                 System.out.println("Init " + init.size());
                 AtomicInteger ai = new AtomicInteger();
                 init.parallelStream().forEach(states -> {
@@ -535,6 +553,20 @@ public class Applicator7Test {
                     System.out.println(l.graphData().autCount() + " " + l.hyperbolicFreq() + " " + Arrays.stream(sts).map(State1::block).toList()
                             + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
                 };
+                if (evenDiffs.isEmpty() && space.diffLength() % (k * k - k) == 0) {
+                    int nc = space.diffLength() / k / (k - 1);
+                    OrbitFilter of = space.emptyOf();
+                    int nextOrbit = of.currOrbit(v);
+                    int snd = of.filters()[nextOrbit].nextClearBit(0);
+                    NSState in = new NSState(new int[]{space.oBeg(nextOrbit)}, new FixBS(space.diffLength()), of).acceptElem(space, snd);
+                    searchDesigns(space, new NSState[]{in}, nst -> {
+                        if (nst.length < nc) {
+                            return false;
+                        }
+                        fCons.accept(new State1[0], nst);
+                        return true;
+                    });
+                }
                 if (stab.length == 0) {
                     continue;
                 }
