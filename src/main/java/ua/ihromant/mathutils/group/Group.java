@@ -7,11 +7,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public interface Group extends Loop {
@@ -195,60 +195,106 @@ public interface Group extends Loop {
 
     default List<SubGroup[]> gSpaceConfigs(int... orbits) {
         int order = order();
-        int[] sizes = new int[orbits.length];
-        for (int i = 0; i < orbits.length; i++) {
+        int n = orbits.length;
+        int[] sizes = new int[n];
+        for (int i = 0; i < n; i++) {
             if (orbits[i] <= 0 || order % orbits[i] != 0) {
                 return List.of();
             }
             sizes[i] = order / orbits[i];
         }
-        Map<Integer, List<SubGroup>> grouped = subGroups().stream().collect(Collectors.groupingBy(Group::order));
+        Map<Integer, List<SubGroup>> grouped = subsByConjugation();
         for (int size : sizes) {
             if (!grouped.containsKey(size)) {
                 return List.of();
             }
         }
-        grouped.values().forEach(sgs -> sgs.sort(Comparator.comparing(SubGroup::elems)));
+        int[][] auths = auth();
+        int[][] inner = innerAuth();
+        Map<Integer, int[][]> authOnClass = new HashMap<>();
+        for (int size : Arrays.stream(sizes).distinct().toArray()) {
+            authOnClass.put(size, buildAuthOnConjClasses(grouped.get(size), auths, inner, order));
+        }
+        int[] orderIdx = IntStream.range(0, n)
+                .boxed()
+                .sorted(Comparator.comparingInt(i -> sizes[i]))
+                .mapToInt(Integer::intValue)
+                .toArray();
+        int[] sortedSizes = Arrays.stream(orderIdx).map(i -> sizes[i]).toArray();
+        int[] allAuthIdx = IntStream.range(0, auths.length).toArray();
         List<SubGroup[]> result = new ArrayList<>();
-        gSpaceConfigs(grouped, sizes, Arrays.asList(auth()), new SubGroup[sizes.length], 0, 0, result::add);
+        gSpaceConfigs(grouped, authOnClass, sortedSizes, orderIdx, allAuthIdx,
+                new int[n], 0, 0, result::add);
         return result;
     }
 
-    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, int[] sizes, List<int[]> blockAuths,
-                               SubGroup[] subs, int idx, int blockStart, Consumer<SubGroup[]> cons) {
-        if (idx == subs.length) {
-            cons.accept(subs.clone());
+    private static int[][] buildAuthOnConjClasses(List<SubGroup> classes, int[][] auths, int[][] inner, int order) {
+        int m = classes.size();
+        int[][] res = new int[auths.length][m];
+        if (m == 1) {
+            return res;
+        }
+        Map<FixBS, Integer> conjToClass = new HashMap<>();
+        for (int j = 0; j < m; j++) {
+            int[] arr = classes.get(j).arr();
+            for (int[] inn : inner) {
+                FixBS conj = new FixBS(order);
+                for (int el : arr) {
+                    conj.set(inn[el]);
+                }
+                conjToClass.put(conj, j);
+            }
+        }
+        for (int a = 0; a < auths.length; a++) {
+            int[] aut = auths[a];
+            for (int j = 0; j < m; j++) {
+                FixBS img = new FixBS(order);
+                for (int el : classes.get(j).arr()) {
+                    img.set(aut[el]);
+                }
+                res[a][j] = conjToClass.get(img);
+            }
+        }
+        return res;
+    }
+
+    private void gSpaceConfigs(Map<Integer, List<SubGroup>> grouped, Map<Integer, int[][]> authOnClass,
+                               int[] sortedSizes, int[] orderIdx, int[] blockAuths,
+                               int[] chosen, int idx, int blockStart, Consumer<SubGroup[]> cons) {
+        if (idx == chosen.length) {
+            SubGroup[] res = new SubGroup[chosen.length];
+            for (int k = 0; k < chosen.length; k++) {
+                res[orderIdx[k]] = grouped.get(sortedSizes[k]).get(chosen[k]);
+            }
+            cons.accept(res);
             return;
         }
-        List<SubGroup> ofSize = grouped.get(sizes[idx]);
-        boolean prevSame = idx > blockStart;
-        boolean nextSame = idx + 1 < sizes.length && sizes[idx + 1] == sizes[idx];
-        int order = order();
-        ex: for (SubGroup sub : ofSize) {
-            if (prevSame && sub.elems().compareTo(subs[idx - 1].elems()) < 0) {
-                continue;
-            }
-            subs[idx] = sub;
+        int size = sortedSizes[idx];
+        int cap = grouped.get(size).size();
+        int start = idx > blockStart ? chosen[idx - 1] : 0;
+        boolean nextSame = idx + 1 < sortedSizes.length && sortedSizes[idx + 1] == size;
+        int[][] permByAuth = authOnClass.get(size);
+        ex: for (int c = start; c < cap; c++) {
+            chosen[idx] = c;
             if (nextSame) {
-                gSpaceConfigs(grouped, sizes, blockAuths, subs, idx + 1, blockStart, cons);
+                gSpaceConfigs(grouped, authOnClass, sortedSizes, orderIdx, blockAuths,
+                        chosen, idx + 1, blockStart, cons);
             } else {
                 int blockLen = idx - blockStart + 1;
-                List<int[]> nextAuths = new ArrayList<>();
-                FixBS[] img = new FixBS[blockLen];
-                for (int[] aut : blockAuths) {
+                int[] nextAuths = new int[blockAuths.length];
+                int nextCnt = 0;
+                int[] img = new int[blockLen];
+                for (int a : blockAuths) {
+                    int[] perm = permByAuth[a];
                     for (int k = 0; k < blockLen; k++) {
-                        FixBS mapped = new FixBS(order);
-                        for (int el : subs[blockStart + k].arr()) {
-                            mapped.set(aut[el]);
-                        }
-                        img[k] = mapped;
+                        img[k] = perm[chosen[blockStart + k]];
                     }
                     if (blockLen > 1) {
                         Arrays.sort(img);
                     }
                     int comp = 0;
                     for (int k = 0; k < blockLen; k++) {
-                        comp = img[k].compareTo(subs[blockStart + k].elems());
+                        comp = Integer.compare(img[k], chosen[blockStart + k]);
                         if (comp != 0) {
                             break;
                         }
@@ -257,10 +303,11 @@ public interface Group extends Loop {
                         continue ex;
                     }
                     if (comp == 0) {
-                        nextAuths.add(aut);
+                        nextAuths[nextCnt++] = a;
                     }
                 }
-                gSpaceConfigs(grouped, sizes, nextAuths, subs, idx + 1, idx + 1, cons);
+                gSpaceConfigs(grouped, authOnClass, sortedSizes, orderIdx,
+                        Arrays.copyOf(nextAuths, nextCnt), chosen, idx + 1, idx + 1, cons);
             }
         }
     }

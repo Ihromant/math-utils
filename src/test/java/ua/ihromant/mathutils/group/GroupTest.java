@@ -356,12 +356,31 @@ public class GroupTest {
 
     @Test
     public void testConfigs() {
-        Group g = new SemiDirectProduct(new CyclicProduct(13), new CyclicGroup(3));
-        List<SubGroup[]> configs = g.gSpaceConfigs(1, 13, 13, 39);
-        System.out.println(configs.size());
-        Group g1 = new SemiDirectProduct(new CyclicProduct(19), new CyclicGroup(3));
-        List<SubGroup[]> configs1 = g1.gSpaceConfigs(57, 19);
-        System.out.println(configs1.size());
+        Group g39 = new SemiDirectProduct(new CyclicProduct(13), new CyclicGroup(3));
+        List<SubGroup[]> configs39 = g39.gSpaceConfigs(1, 13, 13, 39);
+        assertEquals(1, configs39.size());
+
+        Group g57 = new SemiDirectProduct(new CyclicProduct(19), new CyclicGroup(3));
+        assertEquals(1, g57.gSpaceConfigs(57, 19).size());
+
+        Group c3c3 = new CyclicProduct(3, 3);
+        assertEquals(1, c3c3.gSpaceConfigs(3).size());
+        assertEquals(2, c3c3.gSpaceConfigs(3, 3).size());       // {H1, H1} and {H1, H2}
+        assertEquals(3, c3c3.gSpaceConfigs(3, 3, 3).size());    // {H1,H1,H1}, {H1,H1,H2}, {H1,H2,H3}
+
+        List<SubGroup[]> interleaved = c3c3.gSpaceConfigs(3, 9, 3);
+        assertEquals(2, interleaved.size());
+        for (SubGroup[] cfg : interleaved) {
+            assertEquals(3, cfg[0].order());
+            assertEquals(1, cfg[1].order());
+            assertEquals(3, cfg[2].order());
+        }
+
+        Group g36 = new CyclicProduct(3, 3, 4);
+        assertEquals(2, g36.gSpaceConfigs(36, 12, 12, 1).size());
+
+        assertTrue(c3c3.gSpaceConfigs(5).isEmpty());
+        assertTrue(new PermutationGroup(4, true).gSpaceConfigs(2).isEmpty());
     }
 
     @Test
