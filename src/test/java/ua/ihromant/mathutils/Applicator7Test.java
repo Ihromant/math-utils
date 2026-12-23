@@ -865,7 +865,17 @@ public class Applicator7Test {
         }
     }
 
-    private static void searchDesignsMin(GSpace1 space, NSState[] currDesign, Predicate<NSState[]> cons) {
+    private static boolean isMinimal(FixBS block, int[][] auths, int v) {
+        return Arrays.stream(auths).parallel().allMatch(auth -> {
+            FixBS alt = new FixBS(v);
+            for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
+                alt.set(auth[el]);
+            }
+            return alt.compareTo(block) >= 0;
+        });
+    }
+
+    private static void searchDesignsMin(GSpace1 space, int[][] auths, NSState[] currDesign, Predicate<NSState[]> cons) {
         int v = space.v();
         int li = currDesign.length - 1;
         NSState last = currDesign[li];
@@ -887,9 +897,9 @@ public class Applicator7Test {
             int prev = block[bl - 1];
             for (int el = ftr.nextClearBit(prev + 1); el >= 0 && el < v; el = ftr.nextClearBit(el + 1)) {
                 NSState nextState = last.acceptElem(space, el);
-                if (nextState != null && space.minimal(FixBS.of(v, nextState.block()))) {
+                if (nextState != null && isMinimal(FixBS.of(v, nextState.block()), auths, v)) {
                     currDesign[li] = nextState;
-                    searchDesignsMin(space, currDesign, cons);
+                    searchDesignsMin(space, auths, currDesign, cons);
                 }
             }
         }
@@ -917,7 +927,8 @@ public class Applicator7Test {
         int nextOrbit = of.currOrbit(v);
         int snd = of.filters()[nextOrbit].nextClearBit(0);
         NSState in = new NSState(new int[]{space.oBeg(nextOrbit)}, new FixBS(space.diffLength()), of).acceptElem(space, snd);
-        searchDesignsMin(space, new NSState[]{in}, nst -> {
+        int[][] auths = IntStream.range(0, space.authLength()).mapToObj(space::auth).toArray(int[][]::new);
+        searchDesignsMin(space, auths, new NSState[]{in}, nst -> {
             if (nst.length < nc) {
                 return false;
             }
@@ -953,7 +964,20 @@ public class Applicator7Test {
         FixBS diffSet = new FixBS(space.diffLength());
         diffSet.or(stabilized.diffSet());
         NSState in = new NSState(new int[]{space.oBeg(nextOrbit)}, diffSet, of).acceptElem(space, snd);
-        searchDesignsMin(space, new NSState[]{in}, nst -> {
+        Set<FixBS> stabOrbit = IntStream.range(0, space.gOrd())
+                .mapToObj(g -> space.mapBlock(stabilized.block(), g))
+                .collect(Collectors.toSet());
+        int[][] stabAuths = IntStream.range(0, space.authLength())
+                .mapToObj(space::auth)
+                .filter(auth -> {
+                    FixBS img = new FixBS(v);
+                    for (int el = stabilized.block().nextSetBit(0); el >= 0; el = stabilized.block().nextSetBit(el + 1)) {
+                        img.set(auth[el]);
+                    }
+                    return stabOrbit.contains(img);
+                })
+                .toArray(int[][]::new);
+        searchDesignsMin(space, stabAuths, new NSState[]{in}, nst -> {
             if (nst.length < nc) {
                 return false;
             }
