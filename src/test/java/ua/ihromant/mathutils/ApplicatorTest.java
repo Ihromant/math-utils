@@ -709,8 +709,8 @@ public class ApplicatorTest {
         System.out.println(c);
         for (int j = 1; j <= c; j++) {
             Group group = GroupIndex.group(gs, j);
-            List<int[][]> configs = configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace sp;
                 try {
                     sp = new GSpace(k, group, true, config);
@@ -730,8 +730,9 @@ public class ApplicatorTest {
                         }
                     }
                 }
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(group) + " " + sp.v() + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " auths: " + sp.authLength() + " diffs: " + evenDiffs);
+                        + Arrays.deepToString(idxes) + " auths: " + sp.authLength() + " diffs: " + evenDiffs.cardinality());
                 Consumer<State> cons = st -> {
                     if (!st.diffSet().intersects(evenDiffs)) {
                         return;
