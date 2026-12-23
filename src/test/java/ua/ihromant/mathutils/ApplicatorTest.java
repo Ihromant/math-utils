@@ -220,12 +220,12 @@ public class ApplicatorTest {
         int k = 5;
         for (int j = 1; j <= 52; j++) {
             Group group = GroupIndex.group(48, j);
-            Map<Integer, List<SubGroup>> sgr = group.groupedSubGroups();
-            for (int t = 0; t < sgr.get(4).size(); t++) {
-                int[][] conf = new int[][]{{1, 0}, {4, t}, {48, 0}};
-                GSpace space = new GSpace(k, group, true, conf);
+            List<SubGroup[]> configs = group.gSpaceConfigs(48, 12, 1);
+            for (SubGroup[] config : configs) {
+                GSpace space = new GSpace(k, group, true, config);
                 int v = space.v();
-                System.out.println(GroupIndex.identify(group) + " " + Arrays.deepToString(conf) + " " + space.v() + " " + k + " auths: " + space.authLength());
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
+                System.out.println(GroupIndex.identify(group) + " " + Arrays.deepToString(idxes) + " " + space.v() + " " + k + " auths: " + space.authLength());
                 int sqr = v * v;
                 List<State> singles = Collections.synchronizedList(new ArrayList<>());
                 IntStream.range(2, space.v()).parallel().forEach(trd -> {
