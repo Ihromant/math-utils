@@ -773,6 +773,26 @@ public class Applicator7Test {
                 Arrays.stream(idxes).parallel().forEach(idx -> {
                     State1 fstBlock = stab[idx];
                     List<State1> initList = List.of(fstBlock);
+                    int fstCard = fstBlock.diffSet().cardinality();
+                    if ((space.diffLength() - fstCard) % (k * k - k) == 0 && evenDiffs.diff(fstBlock.diffSet()).isEmpty()) {
+                        if (fstCard == space.diffLength()) {
+                            fCons.accept(new State1[]{fstBlock}, new NSState[0]);
+                        } else {
+                            int nc = (space.diffLength() - fstCard) / k / (k - 1);
+                            OrbitFilter of = space.emptyOf();
+                            fstBlock.updateFilter(of, space);
+                            int nextOrbit = of.currOrbit(v);
+                            int snd = of.filters()[nextOrbit].nextClearBit(0);
+                            NSState in = new NSState(new int[]{space.oBeg(nextOrbit)}, fstBlock.diffSet().copy(), of).acceptElem(space, snd);
+                            searchDesigns(space, new NSState[]{in}, nst -> {
+                                if (nst.length < nc) {
+                                    return false;
+                                }
+                                fCons.accept(new State1[]{fstBlock}, nst);
+                                return true;
+                            });
+                        }
+                    }
                     State1[] filteredStab = Arrays.stream(stab, idx, stab.length).filter(st -> !st.diffSet().intersects(fstBlock.diffSet())).toArray(State1[]::new);
                     System.out.println("For block with idx " + idx + " filtered size " + filteredStab.length);
                     Graph g = Graph.by(filteredStab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
