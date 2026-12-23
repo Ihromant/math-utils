@@ -14,6 +14,7 @@ import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.GroupIndex;
 import ua.ihromant.mathutils.group.GroupProduct;
 import ua.ihromant.mathutils.group.SemiDirectProduct;
+import ua.ihromant.mathutils.group.SubGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.io.IOException;
@@ -1040,7 +1041,7 @@ public class HyperbolicPlaneTest {
         GapGroup gg = GroupIndex.gapGroup(1500, 35);
         Group group = gg.group();
         int[] orbits = new int[]{1, 375};
-        List<int[][]> configs = ApplicatorTest.configs(group, orbits);
+        List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
         GSpace1 space = new GSpace1(k, group, false, configs.getFirst());
         Liner l = new Liner(space.v(), Arrays.stream(base).flatMap(space::blocks).toArray(int[][]::new));
         System.out.println(l.graphData().autCount() + " " + l.hyperbolicFreq() + " " + Arrays.deepToString(l.lines()));

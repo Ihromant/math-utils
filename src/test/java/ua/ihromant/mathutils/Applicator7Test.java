@@ -41,7 +41,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
-import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -60,8 +59,8 @@ public class Applicator7Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace1 space;
                 try {
                     space = new GSpace1(k, group, false, config);
@@ -85,8 +84,9 @@ public class Applicator7Test {
                         sum = sum - queue.poll();
                     }
                 }
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
                 if (stab.length == 0 || !notExcluded.isEmpty()) {
                     System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
                     continue;
@@ -165,8 +165,8 @@ public class Applicator7Test {
             int[][] gens = GroupIndex.toGens(cycles);
             GapGroup gg = new GapGroup(GroupIndex.permGroup(gens).asTable(), cycles);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace1 space;
                 try {
                     space = new GSpace1(k, group, false, config);
@@ -190,8 +190,9 @@ public class Applicator7Test {
                         sum = sum - queue.poll();
                     }
                 }
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
                 if (stab.length == 0 || !notExcluded.isEmpty()) {
                     System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
                     continue;
@@ -422,8 +423,8 @@ public class Applicator7Test {
         int k = 6;
         int[] orbits = new int[]{1, 13, 13, 39};
         Group group = new SemiDirectProduct(new CyclicGroup(13), new CyclicGroup(3));
-        List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-        for (int[][] config : configs) {
+        List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+        for (SubGroup[] config : configs) {
             GSpace1 space;
             try {
                 space = new GSpace1(k, group, false, config);
@@ -434,8 +435,9 @@ public class Applicator7Test {
             int v = space.v();
             FixBS evenDiffs = space.evenDiffs();
             State1[] stab = getStabilized(space);
+            int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
             System.out.println(GroupIndex.identify(group) + " " + v + " " + k + " configs: "
-                    + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
+                    + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
             if (stab.length == 0) {
                 continue;
             }
@@ -511,8 +513,8 @@ public class Applicator7Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace1 space;
                 try {
                     space = new GSpace1(k, group, false, config);
@@ -523,8 +525,9 @@ public class Applicator7Test {
                 int v = space.v();
                 FixBS evenDiffs = space.evenDiffs();
                 State1[] stab = getStabilized(space);
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
                 Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
                 BiConsumer<State1[], NSState[]> fCons = (sts, nst) -> {
                     Liner l = new Liner(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
@@ -583,8 +586,8 @@ public class Applicator7Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace1 space;
                 try {
                     space = new GSpace1(k, group, true, config);
@@ -597,7 +600,8 @@ public class Applicator7Test {
                 State1[] stab = Arrays.stream(getStabilized(space)).parallel().map(bl -> bl.minimizeBlock(space)).toArray(State1[]::new);
                 Arrays.parallelSort(stab, Comparator.comparing(State1::block));
                 int[] idxes = IntStream.range(0, stab.length).filter(i -> space.minimal(stab[i].block())).toArray();
-                System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: " + Arrays.deepToString(config) + " auths: " + space.authLength()
+                int[][] configIdxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
+                System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: " + Arrays.deepToString(configIdxes) + " auths: " + space.authLength()
                         + " minimals: " + idxes.length + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
                 BiConsumer<State1[], NSState[]> fCons = (sts, nst) -> {
                     Liner l = new Liner(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
@@ -682,8 +686,8 @@ public class Applicator7Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace1 space;
                 try {
                     space = new GSpace1(k, group, true, config);
@@ -696,7 +700,8 @@ public class Applicator7Test {
                 State1[] stab = Arrays.stream(getStabilized(space)).parallel().map(bl -> bl.minimizeBlock(space)).toArray(State1[]::new);
                 Arrays.parallelSort(stab, Comparator.comparing(State1::block));
                 int[] idxes = IntStream.range(0, stab.length).filter(i -> space.minimal(stab[i].block())).toArray();
-                System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: " + Arrays.deepToString(config) + " auths: " + space.authLength()
+                int[][] configIdxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
+                System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: " + Arrays.deepToString(configIdxes) + " auths: " + space.authLength()
                         + " minimals: " + idxes.length + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
                 BiConsumer<State1[], NSState[]> fCons = (sts, nst) -> {
                     Liner l = new Liner(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),

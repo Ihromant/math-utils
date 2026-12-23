@@ -825,58 +825,6 @@ public class ApplicatorTest {
         }
     }
 
-    public static List<int[][]> configs(Group group, int[] orbitSizes) {
-        return configs(group.order(), group.subsByConjugation(), orbitSizes);
-    }
-
-    public static List<int[][]> configs(int gOrd, Map<Integer, List<SubGroup>> groupedSubs, int[] orbitSizes) {
-        List<int[][]> result = new ArrayList<>();
-        int[] curr = new int[orbitSizes.length];
-        int[] cap = new int[orbitSizes.length];
-        int[] sgSizes = new int[orbitSizes.length];
-        for (int i = 0; i < orbitSizes.length; i++) {
-            if (gOrd % orbitSizes[i] != 0) {
-                throw new IllegalArgumentException(gOrd + " " + Arrays.toString(orbitSizes));
-            }
-            sgSizes[i] = gOrd / orbitSizes[i];
-            if (!groupedSubs.containsKey(sgSizes[i])) {
-                return result;
-            }
-            cap[i] = groupedSubs.get(sgSizes[i]).size();
-        }
-        while (curr != null) {
-            int[] c = curr;
-            result.add(IntStream.range(0, sgSizes.length).mapToObj(i -> new int[]{sgSizes[i], c[i]}).toArray(int[][]::new));
-            curr = next(orbitSizes, cap, curr);
-        }
-        return result;
-    }
-
-    private static int[] next(int[] orbitSizes, int[] cap, int[] curr) {
-        int[] result = curr.clone();
-        int idx = curr.length - 1;
-        boolean end = false;
-        while (idx >= 0 && !end) {
-            result[idx]++;
-            if (result[idx] < cap[idx]) {
-                end = true;
-                for (int i = idx + 1; i < curr.length; i++) {
-                    if (orbitSizes[idx] != orbitSizes[i]) {
-                        continue;
-                    }
-                    result[i] = result[idx];
-                }
-            } else {
-                result[idx] = 0;
-                idx--;
-            }
-        }
-        if (idx < 0) {
-            return null;
-        }
-        return result;
-    }
-
     private record Des(State[] curr, FixBS diffSet, FixBS available, int idx) {
         private Des accept(State state, FixBS intersecting, int idx) {
             int cl = curr.length;

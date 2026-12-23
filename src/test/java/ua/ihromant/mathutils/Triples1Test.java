@@ -7,6 +7,7 @@ import ua.ihromant.mathutils.g.StateTr;
 import ua.ihromant.mathutils.group.GapGroup;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.GroupIndex;
+import ua.ihromant.mathutils.group.SubGroup;
 import ua.ihromant.mathutils.util.FixBS;
 
 import java.io.IOException;
@@ -34,8 +35,8 @@ public class Triples1Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpaceTr space;
                 try {
                     space = new GSpaceTr(k, group, false, config);
@@ -59,8 +60,9 @@ public class Triples1Test {
                         sum = sum - queue.poll();
                     }
                 }
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
                 if (stab.length == 0 || !notExcluded.isEmpty()) {
                     System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
                     continue;
@@ -281,8 +283,8 @@ public class Triples1Test {
             System.out.println("Reading SmallGroup(" + gs + "," + j + ")");
             GapGroup gg = GroupIndex.gapGroup(gs, j);
             Group group = gg.group();
-            List<int[][]> configs = ApplicatorTest.configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpaceTr space;
                 try {
                     space = new GSpaceTr(k, group, true, config);
@@ -312,8 +314,9 @@ public class Triples1Test {
                 }
                 Arrays.parallelSort(stab, Comparator.comparing(StateTr::block));
                 int[] idxes = IntStream.range(0, stab.length).filter(i -> space.minimal(stab[i].block())).toArray();
+                int[][] configIdxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size()
+                        + Arrays.deepToString(configIdxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size()
                         + " auths: " + space.authLength() + " minimals: " + idxes.length);
                 BiConsumer<StateTr[], NSState[]> fCons = (sts, nst) -> {
                     InversivePlane pl = new InversivePlane(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
