@@ -7,17 +7,27 @@ public class SubGroup implements Group {
     private final FixBS elems;
     private final int[] arr;
     private final int[] reverse;
+    private final int idx;
 
     public SubGroup(Group group, FixBS elems) {
+        this(group, elems, -1);
+    }
+
+    public SubGroup(Group group, FixBS elems, int idx) {
         this.group = group;
         this.elems = elems;
+        this.idx = idx;
         this.arr = new int[elems.cardinality()];
         this.reverse = new int[group.order()];
         int cnt = 0;
-        for (int i = elems.nextSetBit(0); i >= 0; i = elems.nextSetBit(i+1)) {
+        for (int i = elems.nextSetBit(0); i >= 0; i = elems.nextSetBit(i + 1)) {
             arr[cnt] = i;
             reverse[i] = cnt++;
         }
+    }
+
+    public int idx() {
+        return idx;
     }
 
     public Group group() {

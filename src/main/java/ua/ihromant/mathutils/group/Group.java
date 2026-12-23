@@ -139,7 +139,12 @@ public interface Group extends Loop {
                 }
             });
         });
-        result.values().forEach(l -> l.sort(Comparator.comparing(SubGroup::elems)));
+        result.values().forEach(l -> {
+            l.sort(Comparator.comparing(SubGroup::elems));
+            for (int i = 0; i < l.size(); i++) {
+                l.set(i, new SubGroup(this, l.get(i).elems(), i));
+            }
+        });
         return result;
     }
 
