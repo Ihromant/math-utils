@@ -337,8 +337,8 @@ public class ApplicatorTest {
         System.out.println(c);
         for (int j = 1; j <= c; j++) {
             Group group = GroupIndex.group(gs, j);
-            List<int[][]> configs = configs(group, orbits);
-            for (int[][] config : configs) {
+            List<SubGroup[]> configs = group.gSpaceConfigs(orbits);
+            for (SubGroup[] config : configs) {
                 GSpace space;
                 try {
                     space = new GSpace(k, group, true, config);
@@ -347,8 +347,9 @@ public class ApplicatorTest {
                     continue;
                 }
                 int v = space.v();
+                int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(group) + " " + space.v() + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " auths: " + space.authLength());
+                        + Arrays.deepToString(idxes) + " auths: " + space.authLength());
                 int sqr = v * v;
                 List<State> singles = Collections.synchronizedList(new ArrayList<>());
                 IntStream.range(2, space.v()).parallel().forEach(trd -> {
