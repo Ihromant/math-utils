@@ -1,7 +1,6 @@
 package ua.ihromant.mathutils;
 
 import org.junit.jupiter.api.Test;
-import ua.ihromant.jnauty.JNauty;
 import ua.ihromant.mathutils.g.GSpaceTr;
 import ua.ihromant.mathutils.g.StateTr;
 import ua.ihromant.mathutils.group.GapGroup;
@@ -16,9 +15,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.PriorityQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -47,27 +46,9 @@ public class Triples1Test {
                 int v = space.v();
                 FixBS evenDiffs = space.evenDiffs();
                 StateTr[] stab = space.getStabilized();
-                FixBS notExcluded = evenDiffs.copy();
-                int evenCard = evenDiffs.cardinality();
-                int sum = 0;
-                PriorityQueue<Integer> queue = new PriorityQueue<>();
-                for (StateTr st : stab) {
-                    int intCard = evenDiffs.intersection(st.diffSet()).cardinality();
-                    sum = sum + intCard;
-                    queue.offer(intCard);
-                    notExcluded.andNot(st.diffSet());
-                    while (!queue.isEmpty() && sum - queue.peek() >= evenCard) {
-                        sum = sum - queue.poll();
-                    }
-                }
                 int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
-                if (stab.length == 0 || !notExcluded.isEmpty()) {
-                    System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
-                    continue;
-                }
-                Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
                 BiConsumer<StateTr[], NSState[]> fCons = (sts, nst) -> {
                     InversivePlane pl = new InversivePlane(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
                             Arrays.stream(nst).flatMap(st -> space.blocks(st.block()))).toArray(int[][]::new));
@@ -75,25 +56,7 @@ public class Triples1Test {
                             + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
                 };
                 List<List<StateTr>> init = new ArrayList<>();
-                JNauty.instance().cliques(g, queue.size(), v, a -> {
-                    FixBS arr = new FixBS(a);
-                    List<StateTr> states = new ArrayList<>();
-                    FixBS diffSet = new FixBS(space.diffLength());
-                    for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
-                        StateTr st = stab[i];
-                        states.add(st);
-                        diffSet.or(st.diffSet());
-                    }
-                    int card = diffSet.cardinality();
-                    if ((space.diffLength() - card) % (k * (k - 1) * (k - 2)) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
-                        return;
-                    }
-                    if (card == space.diffLength()) {
-                        fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                        return;
-                    }
-                    init.add(states);
-                });
+                searchShortCliques(space, stab, evenDiffs, null, fCons, init::add);
                 System.out.println("Init " + init.size());
                 AtomicInteger ai = new AtomicInteger();
                 init.parallelStream().forEach(states -> {
@@ -148,30 +111,12 @@ public class Triples1Test {
             }
             FixBS evenDiffs = space.evenDiffs();
             StateTr[] stab = space.getStabilized();
-            FixBS notExcluded = evenDiffs.copy();
-            int evenCard = evenDiffs.cardinality();
-            int sum = 0;
-            PriorityQueue<Integer> queue = new PriorityQueue<>();
-            for (StateTr st : stab) {
-                int intCard = evenDiffs.intersection(st.diffSet()).cardinality();
-                sum = sum + intCard;
-                queue.offer(intCard);
-                notExcluded.andNot(st.diffSet());
-                while (!queue.isEmpty() && sum - queue.peek() >= evenCard) {
-                    sum = sum - queue.poll();
-                }
-            }
             try {
                 System.out.println(GroupIndex.identify(group) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size());
+                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
-            if (stab.length == 0 || !notExcluded.isEmpty()) {
-                System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
-                return;
-            }
-            Graph g = Graph.by(stab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
             BiConsumer<StateTr[], NSState[]> fCons = (sts, nst) -> {
                 InversivePlane pl = new InversivePlane(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
                         Arrays.stream(nst).flatMap(st -> space.blocks(st.block()))).toArray(int[][]::new));
@@ -179,25 +124,7 @@ public class Triples1Test {
                         + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
             };
             List<List<StateTr>> init = new ArrayList<>();
-            JNauty.instance().cliques(g, Math.max(1, queue.size()), v, a -> {
-                FixBS arr = new FixBS(a);
-                List<StateTr> states = new ArrayList<>();
-                FixBS diffSet = new FixBS(space.diffLength());
-                for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
-                    StateTr st = stab[i];
-                    states.add(st);
-                    diffSet.or(st.diffSet());
-                }
-                int card = diffSet.cardinality();
-                if ((space.diffLength() - card) % (k * (k - 1) * (k - 2)) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
-                    return;
-                }
-                if (card == space.diffLength()) {
-                    fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                    return;
-                }
-                init.add(states);
-            });
+            searchShortCliques(space, stab, evenDiffs, null, fCons, init::add);
             System.out.println("Init " + init.size());
             AtomicInteger ai = new AtomicInteger();
             init.parallelStream().forEach(states -> {
@@ -295,28 +222,11 @@ public class Triples1Test {
                 int v = space.v();
                 FixBS evenDiffs = space.evenDiffs();
                 StateTr[] stab = space.getStabilized();
-                FixBS notExcluded = evenDiffs.copy();
-                int evenCard = evenDiffs.cardinality();
-                int sum = 0;
-                PriorityQueue<Integer> queue = new PriorityQueue<>();
-                for (StateTr st : stab) {
-                    int intCard = evenDiffs.intersection(st.diffSet()).cardinality();
-                    sum = sum + intCard;
-                    queue.offer(intCard);
-                    notExcluded.andNot(st.diffSet());
-                    while (!queue.isEmpty() && sum - queue.peek() >= evenCard) {
-                        sum = sum - queue.poll();
-                    }
-                }
-                if (stab.length == 0 || !notExcluded.isEmpty()) {
-                    System.out.println("Excluded due to " + ((stab.length == 0) ? "stab empty" : "not covering"));
-                    continue;
-                }
                 Arrays.parallelSort(stab, Comparator.comparing(StateTr::block));
                 int[] idxes = IntStream.range(0, stab.length).filter(i -> space.minimal(stab[i].block())).toArray();
                 int[][] configIdxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
                 System.out.println(GroupIndex.identify(gg) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(configIdxes) + " stab: " + stab.length + " diffs: " + evenCard + " min size: " + queue.size()
+                        + Arrays.deepToString(configIdxes) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality()
                         + " auths: " + space.authLength() + " minimals: " + idxes.length);
                 BiConsumer<StateTr[], NSState[]> fCons = (sts, nst) -> {
                     InversivePlane pl = new InversivePlane(space.v(), Stream.concat(Arrays.stream(sts).flatMap(st -> space.blocks(st.block())),
@@ -325,32 +235,16 @@ public class Triples1Test {
                             + " " + Arrays.deepToString(Arrays.stream(nst).map(NSState::block).toArray(int[][]::new)));
                 };
                 List<List<StateTr>> init = Collections.synchronizedList(new ArrayList<>());
+                if (evenDiffs.isEmpty() && space.diffLength() % (k * (k - 1) * (k - 2)) == 0) {
+                    init.add(List.of());
+                }
                 Arrays.stream(idxes).parallel().forEach(idx -> {
                     StateTr fstBlock = stab[idx];
-                    List<StateTr> initList = List.of(fstBlock);
-                    if ((space.diffLength() - fstBlock.diffSet().cardinality()) % (k * (k - 1) * (k - 2)) == 0 && evenDiffs.diff(fstBlock.diffSet()).isEmpty()) {
-                        init.add(initList);
-                    }
-                    StateTr[] filteredStab = Arrays.stream(stab, idx, stab.length).filter(st -> !st.diffSet().intersects(fstBlock.diffSet())).toArray(StateTr[]::new);
+                    StateTr[] filteredStab = Arrays.stream(stab, idx + 1, stab.length)
+                            .filter(st -> !st.diffSet().intersects(fstBlock.diffSet()))
+                            .toArray(StateTr[]::new);
                     System.out.println("For block with idx " + idx + " filtered size " + filteredStab.length);
-                    Graph g = Graph.by(filteredStab, (a, b) -> !a.diffSet().intersects(b.diffSet()));
-                    JNauty.instance().cliques(g, Math.max(1, queue.size() - 1), v, a -> {
-                        FixBS arr = new FixBS(a);
-                        List<StateTr> states = new ArrayList<>(initList);
-                        FixBS diffSet = fstBlock.diffSet().copy();
-                        for (int i = arr.nextSetBit(0); i >= 0; i = arr.nextSetBit(i + 1)) {
-                            StateTr st = filteredStab[i];
-                            states.add(st);
-                            diffSet.or(st.diffSet());
-                        }
-                        int card = diffSet.cardinality();
-                        if ((space.diffLength() - card) % (k * (k - 1) * (k - 2)) != 0 || !evenDiffs.diff(diffSet).isEmpty()) {
-                            return;
-                        }
-                        if (card == space.diffLength()) {
-                            fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                            return;
-                        }
+                    searchShortCliques(space, filteredStab, evenDiffs, fstBlock, fCons, states -> {
                         if (space.minimal(states.toArray(StateTr[]::new))) {
                             init.add(states);
                         }
@@ -426,6 +320,113 @@ public class Triples1Test {
             int[] newBlock = Arrays.copyOf(block, bl + 1);
             newBlock[bl] = p;
             return new NSState(newBlock, newDiffSet);
+        }
+    }
+
+    private static void searchShortCliques(GSpaceTr space, StateTr[] stab, FixBS evenDiffs,
+                                           StateTr fixed,
+                                           BiConsumer<StateTr[], NSState[]> fCons,
+                                           Consumer<List<StateTr>> onIncomplete) {
+        int diffLen = space.diffLength();
+        FixBS initDiff = fixed == null ? new FixBS(diffLen) : fixed.diffSet().copy();
+        FixBS remEven = evenDiffs.diff(initDiff);
+        List<StateTr> curr = new ArrayList<>();
+        if (fixed != null) {
+            curr.add(fixed);
+        }
+        int[] evenBits = remEven.toArray();
+        int[][] cover = new int[evenBits.length][];
+        for (int e = 0; e < evenBits.length; e++) {
+            int bit = evenBits[e];
+            cover[e] = IntStream.range(0, stab.length)
+                    .filter(i -> stab[i].diffSet().get(bit))
+                    .toArray();
+            if (cover[e].length == 0) {
+                return;
+            }
+        }
+        coverEven(space, stab, evenBits, cover, curr, initDiff, remEven, fCons, onIncomplete);
+    }
+
+    private static void coverEven(GSpaceTr space, StateTr[] stab, int[] evenBits, int[][] cover,
+                                  List<StateTr> curr, FixBS currDiff, FixBS remEven,
+                                  BiConsumer<StateTr[], NSState[]> fCons,
+                                  Consumer<List<StateTr>> onIncomplete) {
+        if (remEven.isEmpty()) {
+            checkAndEmit(space, curr, currDiff, fCons, onIncomplete);
+            StateTr[] opt = Arrays.stream(stab)
+                    .filter(st -> !st.diffSet().intersects(currDiff))
+                    .toArray(StateTr[]::new);
+            extendOptional(space, opt, 0, curr, currDiff, fCons, onIncomplete);
+            return;
+        }
+        int bestE = -1;
+        int bestCount = Integer.MAX_VALUE;
+        for (int e = 0; e < evenBits.length; e++) {
+            if (!remEven.get(evenBits[e])) {
+                continue;
+            }
+            int cnt = 0;
+            for (int idx : cover[e]) {
+                if (!stab[idx].diffSet().intersects(currDiff)) {
+                    if (++cnt >= bestCount) {
+                        break;
+                    }
+                }
+            }
+            if (cnt == 0) {
+                return;
+            }
+            if (cnt < bestCount) {
+                bestCount = cnt;
+                bestE = e;
+            }
+        }
+        for (int idx : cover[bestE]) {
+            StateTr st = stab[idx];
+            if (st.diffSet().intersects(currDiff)) {
+                continue;
+            }
+            FixBS nextDiff = currDiff.copy();
+            nextDiff.or(st.diffSet());
+            FixBS nextRemEven = remEven.diff(st.diffSet());
+            curr.add(st);
+            coverEven(space, stab, evenBits, cover, curr, nextDiff, nextRemEven, fCons, onIncomplete);
+            curr.removeLast();
+        }
+    }
+
+    private static void extendOptional(GSpaceTr space, StateTr[] opt, int start,
+                                       List<StateTr> curr, FixBS currDiff,
+                                       BiConsumer<StateTr[], NSState[]> fCons,
+                                       Consumer<List<StateTr>> onIncomplete) {
+        for (int i = start; i < opt.length; i++) {
+            StateTr st = opt[i];
+            if (st.diffSet().intersects(currDiff)) {
+                continue;
+            }
+            FixBS nextDiff = currDiff.copy();
+            nextDiff.or(st.diffSet());
+            curr.add(st);
+            checkAndEmit(space, curr, nextDiff, fCons, onIncomplete);
+            extendOptional(space, opt, i + 1, curr, nextDiff, fCons, onIncomplete);
+            curr.removeLast();
+        }
+    }
+
+    private static void checkAndEmit(GSpaceTr space, List<StateTr> curr, FixBS currDiff,
+                                     BiConsumer<StateTr[], NSState[]> fCons,
+                                     Consumer<List<StateTr>> onIncomplete) {
+        int k = space.k();
+        int diffLen = space.diffLength();
+        int card = currDiff.cardinality();
+        if ((diffLen - card) % (k * (k - 1) * (k - 2)) != 0) {
+            return;
+        }
+        if (card == diffLen) {
+            fCons.accept(curr.toArray(StateTr[]::new), new NSState[0]);
+        } else {
+            onIncomplete.accept(List.copyOf(curr));
         }
     }
 }
