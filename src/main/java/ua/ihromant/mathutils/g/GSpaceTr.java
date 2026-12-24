@@ -34,25 +34,6 @@ public class GSpaceTr {
 
     private final int[][] auths;
 
-    public GSpaceTr(int k, Group group, boolean genAuths, int[][] comps) {
-        this(k, group.asTable(), genAuths, sgs(group, comps));
-    }
-
-    public GSpaceTr(int k, Group group, boolean genAuths, int... comps) {
-        this(k, group.asTable(), genAuths, sgs(group, comps));
-    }
-
-    private static SubGroup[] sgs(Group gr, int[][] comps) {
-        Map<Integer, List<SubGroup>> subGroups = gr.asTable().subsByConjugation();
-        //System.out.println(subGroups.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().size())));
-        return Arrays.stream(comps).map(pr -> subGroups.get(pr[0]).get(pr[1])).toArray(SubGroup[]::new);
-    }
-
-    private static SubGroup[] sgs(Group gr, int... comps) {
-        List<SubGroup> subGroups = gr.asTable().subGroups();
-        return Arrays.stream(comps).mapToObj(sz -> subGroups.stream().filter(sg -> sg.order() == sz).findAny().orElseThrow()).toArray(SubGroup[]::new);
-    }
-
     public GSpaceTr(int k, Group table, boolean genAuths, SubGroup... subs) {
         this.group = table;
         this.k = k;

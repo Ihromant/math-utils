@@ -25,7 +25,8 @@ public class TriplesTest {
     public void logDesigns() throws IOException {
         int k = 5;
         Group group = GroupIndex.group(26, 1);
-        GSpaceTr space = new GSpaceTr(k, group, true, 1);
+        int[] orbits = new int[]{26};
+        GSpaceTr space = new GSpaceTr(k, group, true, group.gSpaceConfigs(orbits).getFirst());
         int v = space.v();
         System.out.println(GroupIndex.identify(group) + " " + space.v() + " " + k + " auths: " + space.authLength());
         int sqr = v * v;
@@ -58,17 +59,15 @@ public class TriplesTest {
     public void twoStageMul() throws IOException {
         int k = 5;
         int gs = 26;
-        int mt = 1;
+        int[] orbits = new int[]{26};
         int c = GroupIndex.groupCount(gs);
         System.out.println(c);
         for (int j = 1; j <= c; j++) {
             Group group = GroupIndex.group(gs, j);
-            Map<Integer, List<SubGroup>> subs = group.subsByConjugation();
-            for (int t = 0; t < subs.getOrDefault(mt, List.of()).size(); t++) {
-                //for (int u = 0; u < subs.getOrDefault(48, List.of()).size(); u++) {
+            for (SubGroup[] config : group.gSpaceConfigs(orbits)) {
                 GSpaceTr space;
                 try {
-                    space = new GSpaceTr(k, group, true, new int[][]{{mt, t}});
+                    space = new GSpaceTr(k, group, true, config);
                 } catch (IllegalArgumentException e) {
                     System.out.println("Not empty");
                     continue;
@@ -131,7 +130,6 @@ public class TriplesTest {
                     }
                 });
                 System.out.println("Results " + ai);
-                //}
             }
         }
     }
