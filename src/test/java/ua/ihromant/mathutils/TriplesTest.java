@@ -150,7 +150,8 @@ public class TriplesTest {
                 System.out.println("Not empty");
                 return;
             }
-            System.out.println(group.name() + " " + space.v() + " " + k + " conf: " + Arrays.deepToString(conf) + " auths: " + space.authLength());
+            int[][] idxes = Arrays.stream(conf).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
+            System.out.println(group.name() + " " + space.v() + " " + k + " conf: " + Arrays.deepToString(idxes) + " auths: " + space.authLength());
             int sqr = v * v;
             List<StateTr> singles = Collections.synchronizedList(new ArrayList<>());
             StateTr state = space.forInitial(0, 1, 2);
@@ -210,34 +211,18 @@ public class TriplesTest {
         });
     }
 
-    public static void generateConfigs(int[][] splits, BiConsumer<Group, int[][]> cons) throws IOException {
+    public static void generateConfigs(int[][] splits, BiConsumer<Group, SubGroup[]> cons) throws IOException {
         for (int[] split : splits) {
-            int lcm = lcm(split);
+            int lcm = Arrays.stream(split).reduce(1, (a, b) -> a * b / Combinatorics.gcd(a, b));
             int gc = GroupIndex.groupCount(lcm);
             for (int i = 1; i <= gc; i++) {
                 Group gr = GroupIndex.group(lcm, i);
-                recur(gr, split, new int[split.length][], 0, cons);
+                List<SubGroup[]> configs = gr.gSpaceConfigs(split);
+                for (SubGroup[] config : configs) {
+                    cons.accept(gr, config);
+                }
             }
         }
-    }
-
-    private static void recur(Group gr, int[] split, int[][] curr, int idx, BiConsumer<Group, int[][]> cons) {
-        if (idx == split.length) {
-            cons.accept(gr, curr);
-            return;
-        }
-        int ol = split[idx];
-        int gs = gr.order() / ol;
-        List<SubGroup> sgs = gr.subsByConjugation().getOrDefault(gs, List.of());
-        for (int i = 0; i < sgs.size(); i++) {
-            int[][] nextCurr = curr.clone();
-            nextCurr[idx] = new int[]{gs, i};
-            recur(gr, split, nextCurr, idx + 1, cons);
-        }
-    }
-
-    private static int lcm(int[] from) {
-        return Arrays.stream(from).reduce(1, (a, b) -> a * b / Combinatorics.gcd(a, b));
     }
 
     public static int[][] splits(int from, int parts) {

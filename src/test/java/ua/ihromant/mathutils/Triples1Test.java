@@ -79,9 +79,10 @@ public class Triples1Test {
             }
             FixBS evenDiffs = space.evenDiffs();
             StateTr[] stab = space.getStabilized();
+            int[][] idxes = Arrays.stream(config).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
             try {
                 System.out.println(GroupIndex.identify(group) + " " + v + " " + k + " configs: "
-                        + Arrays.deepToString(config) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
+                        + Arrays.deepToString(idxes) + " stab: " + stab.length + " diffs: " + evenDiffs.cardinality());
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
