@@ -809,43 +809,106 @@ public class Applicator7Test {
         return states.values().toArray(State1[]::new);
     }
 
+    private record Coset(int[] elems, FixBS selfDiff) {}
+
     private static void subStabilized(GSpace1 sp, SubGroup sg, Consumer<State1> cons) {
-        List<int[]> cosets = cosets(sp, sg, sp.k());
-        int[] initial = IntStream.range(0, cosets.size()).filter(i -> Arrays.stream(sp.oBeg())
-                .anyMatch(ob -> Arrays.binarySearch(cosets.get(i), ob) >= 0)).toArray();
+        int k = sp.k();
+        int diffLen = sp.diffLength();
+        List<Coset> cosets = cosets(sp, sg, k);
+        int n = cosets.size();
+        if (n == 0) {
+            return;
+        }
+        int[] initial = IntStream.range(0, n).filter(i -> Arrays.stream(sp.oBeg())
+                .anyMatch(ob -> Arrays.binarySearch(cosets.get(i).elems, ob) >= 0)).toArray();
         FixBS[] comp = comp(cosets, sp, sg);
+        FixBS[] diffStack = new FixBS[k + 1];
+        FixBS[] currStack = new FixBS[k + 1];
+        for (int d = 0; d <= k; d++) {
+            diffStack[d] = new FixBS(diffLen);
+            currStack[d] = new FixBS(n);
+        }
+        FixBS crossTmp = new FixBS(diffLen);
+        int[] chosen = new int[k];
         for (int i : initial) {
-            int[] fst = cosets.get(i);
-            if (fst.length > sp.k()) {
+            Coset fst = cosets.get(i);
+            if (fst.elems.length == k) {
+                cons.accept(new State1(FixBS.of(sp.v(), fst.elems), sg.elems(), fst.selfDiff.copy(), null, k));
                 continue;
             }
-            State1 st = new State1(new FixBS(sp.v()), sg.elems(), new FixBS(sp.diffLength()), new int[sp.diffLength()][0], 0);
-            for (int el : fst) {
-                st = Objects.requireNonNull(st.acceptElemWithStab(sp, el));
-            }
-            if (st.size() == sp.k()) {
-                cons.accept(State1.fromBlockWithStab(sp, fst, sg.elems()));
-                continue;
-            }
-            findStab(cosets, comp, sp, st, comp[i], cons);
+            chosen[0] = i;
+            diffStack[0].copyFrom(fst.selfDiff);
+            currStack[0].copyFrom(comp[i]);
+            findStab(cosets, comp, sp, sg, 1, fst.elems.length, chosen, diffStack, currStack, crossTmp, cons);
         }
     }
 
-    private static FixBS[] comp(List<int[]> cosets, GSpace1 sp, SubGroup sg) {
-        return IntStream.range(0, cosets.size()).parallel().mapToObj(i -> {
-            int[] fst = cosets.get(i);
-            FixBS row = new FixBS(cosets.size());
+    private static void findStab(List<Coset> cosets, FixBS[] comp, GSpace1 sp, SubGroup sg,
+                                 int depth, int size, int[] chosen,
+                                 FixBS[] diffStack, FixBS[] currStack, FixBS crossTmp,
+                                 Consumer<State1> cons) {
+        int k = sp.k();
+        int v = sp.v();
+        FixBS curr = currStack[depth - 1];
+        FixBS prevDiff = diffStack[depth - 1];
+        FixBS nextDiff = diffStack[depth];
+        FixBS nextCurr = currStack[depth];
+        ex: for (int i = curr.nextSetBit(0); i >= 0; i = curr.nextSetBit(i + 1)) {
+            Coset cos = cosets.get(i);
+            int nextSize = size + cos.elems.length;
+            if (nextSize > k || prevDiff.intersects(cos.selfDiff)) {
+                continue;
+            }
+            nextDiff.copyFrom(prevDiff);
+            nextDiff.or(cos.selfDiff);
+            for (int t = 0; t < depth; t++) {
+                int a0 = cosets.get(chosen[t]).elems[0];
+                crossTmp.clear();
+                for (int b : cos.elems) {
+                    crossTmp.set(sp.diffIdx(a0 * v + b));
+                    crossTmp.set(sp.diffIdx(b * v + a0));
+                }
+                if (nextDiff.intersects(crossTmp)) {
+                    continue ex;
+                }
+                nextDiff.or(crossTmp);
+            }
+            chosen[depth] = i;
+            if (nextSize == k) {
+                FixBS block = new FixBS(v);
+                for (int t = 0; t <= depth; t++) {
+                    for (int el : cosets.get(chosen[t]).elems) {
+                        block.set(el);
+                    }
+                }
+                cons.accept(new State1(block, sg.elems(), nextDiff.copy(), null, k));
+            } else {
+                nextCurr.copyFrom(curr);
+                nextCurr.and(comp[i]);
+                if (!nextCurr.isEmpty()) {
+                    findStab(cosets, comp, sp, sg, depth + 1, nextSize, chosen, diffStack, currStack, crossTmp, cons);
+                }
+            }
+        }
+    }
+
+    private static FixBS[] comp(List<Coset> cosets, GSpace1 sp, SubGroup sg) {
+        int k = sp.k();
+        int n = cosets.size();
+        return IntStream.range(0, n).parallel().mapToObj(i -> {
+            Coset fst = cosets.get(i);
+            FixBS row = new FixBS(n);
             State1 st = new State1(new FixBS(sp.v()), sg.elems(), new FixBS(sp.diffLength()), new int[sp.diffLength()][0], 0);
-            for (int el : fst) {
+            for (int el : fst.elems) {
                 st = Objects.requireNonNull(st.acceptElemWithStab(sp, el));
             }
-            ex: for (int j = i + 1; j < cosets.size(); j++) {
-                int[] snd = cosets.get(j);
-                if (fst.length + snd.length > sp.k()) {
+            ex: for (int j = i + 1; j < n; j++) {
+                Coset snd = cosets.get(j);
+                if (fst.elems.length + snd.elems.length > k || fst.selfDiff.intersects(snd.selfDiff)) {
                     continue;
                 }
                 State1 nextSt = st;
-                for (int el : snd) {
+                for (int el : snd.elems) {
                     nextSt = nextSt.acceptElemWithStab(sp, el);
                     if (nextSt == null) {
                         continue ex;
@@ -857,30 +920,8 @@ public class Applicator7Test {
         }).toArray(FixBS[]::new);
     }
 
-    private static void findStab(List<int[]> cosets, FixBS[] comp, GSpace1 sp, State1 state, FixBS curr, Consumer<State1> cons) {
-        int k = sp.k();
-        if (state.size() == k) {
-            cons.accept(state);
-            return;
-        }
-        ex: for (int i = curr.nextSetBit(0); i >= 0; i = curr.nextSetBit(i + 1)) {
-            int[] cos = cosets.get(i);
-            if (state.size() + cos.length > k) {
-                continue;
-            }
-            State1 nextSt = state;
-            for (int el : cos) {
-                nextSt = nextSt.acceptElemWithStab(sp, el);
-                if (nextSt == null) {
-                    continue ex;
-                }
-            }
-            findStab(cosets, comp, sp, nextSt, curr.intersection(comp[i]), cons);
-        }
-    }
-
-    private static List<int[]> cosets(GSpace1 sp, SubGroup sg, int k) {
-        List<int[]> result = new ArrayList<>();
+    private static List<Coset> cosets(GSpace1 sp, SubGroup sg, int k) {
+        List<Coset> result = new ArrayList<>();
         ex: for (int x = 0; x < sp.v(); x++) {
             FixBS coset = new FixBS(sp.v());
             for (int g : sg.arr()) {
@@ -901,7 +942,7 @@ public class Applicator7Test {
                     continue ex;
                 }
             }
-            result.add(arr);
+            result.add(new Coset(arr, st.diffSet()));
         }
         return result;
     }
