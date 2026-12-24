@@ -9,25 +9,28 @@ import ua.ihromant.mathutils.util.FixBS;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 public class GSpaceQuad {
+    private static final int[][] perms = Combinatorics.permutations(new int[]{0, 1, 2, 3}).toArray(int[][]::new);
+
     private final Group group;
     private final GCosets[] cosets;
     private final int[] oBeg;
     private final int[] orbIdx;
     private final int v;
-    private final FixBS emptyFilter;
     private final int k;
     private final int[][] cayley;
-    private final FixBS[] differences;
+    private final OrbitFilter[] projections;
     private final int[] diffMap;
     private final FixBS[][] preImages;
     private final StateQuad[][][][] statesCache;
@@ -76,7 +79,9 @@ public class GSpaceQuad {
                 cayley[g][x] = applyByDef(g, x);
             }
         }
-        QuickFind qf = new QuickFind(v * v * v * v);
+        int v3 = v * v * v;
+        int v4 = v3 * v;
+        QuickFind qf = new QuickFind(v4);
         this.preImages = new FixBS[v][v];
         for (int x1 = 0; x1 < v; x1++) {
             for (int g = 0; g < gOrd; g++) {
@@ -97,7 +102,7 @@ public class GSpaceQuad {
                 preImages[gx1][x1].set(g);
             }
         }
-        this.emptyFilter = new FixBS(v * v * v * v);
+        FixBS emptyFilter = new FixBS(v4);
         for (int i = 0; i < v; i++) {
             for (int j = 0; j < v; j++) {
                 for (int l = 0; l < v; l++) {
@@ -110,28 +115,31 @@ public class GSpaceQuad {
                 }
             }
         }
-        this.differences = qf.components().stream().filter(c -> !c.intersects(emptyFilter)).toArray(FixBS[]::new);
-        this.diffMap = new int[v * v * v * v];
+        FixBS[] differences = qf.components().stream().filter(c -> !c.intersects(emptyFilter)).toArray(FixBS[]::new);
+        this.diffMap = new int[v4];
+        Arrays.fill(this.diffMap, -1);
         int sz = differences.length;
+        this.projections = IntStream.range(0, sz)
+                .mapToObj(_ -> new OrbitFilter(IntStream.range(0, oBeg.length)
+                        .mapToObj(_ -> new FixBS(v3))
+                        .toArray(FixBS[]::new)))
+                .toArray(OrbitFilter[]::new);
         for (int i = 0; i < sz; i++) {
             FixBS comp = differences[i];
             for (int val = comp.nextSetBit(0); val >= 0; val = comp.nextSetBit(val + 1)) {
                 diffMap[val] = i;
             }
-        }
-        for (int i = 0; i < v; i++) {
-            for (int j = 0; j < v; j++) {
-                for (int l = 0; l < v; l++) {
-                    diffMap[to(i, i, j, l)] = -1;
-                    diffMap[to(i, j, i, l)] = -1;
-                    diffMap[to(i, j, l, i)] = -1;
-                    diffMap[to(j, i, i, l)] = -1;
-                    diffMap[to(j, i, l, i)] = -1;
-                    diffMap[to(j, l, i, i)] = -1;
+            for (int oi = 0; oi < oBeg.length; oi++) {
+                int beg = oBeg[oi];
+                int from = beg * v3;
+                int to = (beg + 1) * v3;
+                for (int q = comp.nextSetBit(from); q >= 0 && q < to; q = comp.nextSetBit(q + 1)) {
+                    projections[i].filters()[oi].set(q - from);
                 }
             }
         }
 
+        OrbitFilter empty = emptyOf();
         this.statesCache = new StateQuad[oBeg.length][v][v][v];
         for (int oi = 0; oi < oBeg.length; oi++) {
             int fst = oBeg[oi];
@@ -140,7 +148,7 @@ public class GSpaceQuad {
                     for (int four = trd + 1; four < v; four++) {
                         statesCache[oi][snd][trd][four] = Objects.requireNonNull(Objects.requireNonNull(
                                 new StateQuad(FixBS.of(v, fst), FixBS.of(gOrd, 0), new FixBS(sz), new int[sz][], 1)
-                                        .acceptElem(this, emptyFilter, snd)).acceptElem(this, emptyFilter, trd)).acceptElem(this, emptyFilter, four);
+                                        .acceptElem(this, empty, snd)).acceptElem(this, empty, trd)).acceptElem(this, empty, four);
                     }
                 }
             }
@@ -217,43 +225,6 @@ public class GSpaceQuad {
         }
     }
 
-    private int[][] genAuthsSh() {
-        List<int[]> auths = Collections.synchronizedList(new ArrayList<>());
-        int[][] grAuths = group.auth();
-        int[] base = new int[v];
-        Arrays.fill(base, -1);
-        int[][] perms = Combinatorics.permutations(IntStream.range(0, cosets.length).toArray()).toArray(int[][]::new);
-        IntStream.range(0, cosets[0].cosetCount()).parallel().forEach(sh -> {
-            for (int[] perm : perms) {
-                int[] bm = base.clone();
-                for (int orbit = 0; orbit < perm.length; orbit++) {
-                    int start = oBeg[orbit];
-                    int end = oBeg[perm[orbit]] + sh;
-                    bm[start] = end;
-                }
-                ex: for (int[] auth : grAuths) {
-                    int[] mapping = bm.clone();
-                    for (int g = 0; g < group.order(); g++) {
-                        for (int t : oBeg) {
-                            int from = apply(g, t);
-                            int to = apply(auth[g], bm[t]);
-                            int prev = mapping[from];
-                            if (prev < 0) {
-                                mapping[from] = to;
-                            } else {
-                                if (prev != to) {
-                                    continue ex;
-                                }
-                            }
-                        }
-                    }
-                    auths.add(mapping);
-                }
-            }
-        });
-        return auths.toArray(int[][]::new);
-    }
-
     public int v() {
         return v;
     }
@@ -274,16 +245,51 @@ public class GSpaceQuad {
         return auths[i];
     }
 
+    public OrbitFilter emptyOf() {
+        int ol = oBeg.length;
+        int v2 = v * v;
+        int v3 = v2 * v;
+        FixBS[] arr = new FixBS[ol];
+        for (int oi = 0; oi < ol; oi++) {
+            int beg = oBeg[oi];
+            FixBS f = new FixBS(v3);
+            for (int y = 0; y < v; y++) {
+                for (int z = 0; z < v; z++) {
+                    f.set(beg * v2 + y * v + z);
+                    f.set(y * v2 + beg * v + z);
+                    f.set(y * v2 + z * v + beg);
+                    f.set(y * v2 + y * v + z);
+                    f.set(y * v2 + z * v + y);
+                    f.set(z * v2 + y * v + y);
+                }
+            }
+            arr[oi] = f;
+        }
+        return new OrbitFilter(arr);
+    }
+
     public int diffLength() {
-        return differences.length;
+        return projections.length;
     }
 
-    public FixBS difference(int idx) {
-        return differences[idx];
+    public OrbitFilter projection(int i) {
+        return projections[i];
     }
 
-    public int diffIdx(int xyz) {
-        return diffMap[xyz];
+    public int oBeg(int oIdx) {
+        return oBeg[oIdx];
+    }
+
+    public int orbIdx(int x) {
+        return orbIdx[x];
+    }
+
+    public int diffIdx(int x, int y, int z, int w) {
+        return diffMap[to(x, y, z, w)];
+    }
+
+    public int diffIdx(int xyzw) {
+        return diffMap[xyzw];
     }
 
     public FixBS preImage(int from, int to) {
@@ -310,10 +316,6 @@ public class GSpaceQuad {
         return cosets[orbIdx].gToX(g) + oBeg[orbIdx];
     }
 
-    public FixBS emptyFilter() {
-        return emptyFilter;
-    }
-
     public int apply(int g, int x) {
         return cayley[g][x];
     }
@@ -322,15 +324,62 @@ public class GSpaceQuad {
         Set<FixBS> set = new HashSet<>(2 * group.order());
         List<int[]> res = new ArrayList<>();
         for (int g = 0; g < group.order(); g++) {
-            FixBS fbs = new FixBS(v);
-            for (int x = block.nextSetBit(0); x >= 0; x = block.nextSetBit(x + 1)) {
-                fbs.set(apply(g, x));
-            }
+            FixBS fbs = mapBlock(block, g);
             if (set.add(fbs)) {
                 res.add(fbs.toArray());
             }
         }
         return res.stream();
+    }
+
+    public Stream<int[]> blocks(int[] block) {
+        Set<FixBS> set = new HashSet<>(2 * group.order());
+        List<int[]> res = new ArrayList<>();
+        for (int g = 0; g < group.order(); g++) {
+            FixBS fbs = mapBlock(block, g);
+            if (set.add(fbs)) {
+                res.add(fbs.toArray());
+            }
+        }
+        return res.stream();
+    }
+
+    public FixBS mapBlock(FixBS block, int g) {
+        FixBS fbs = new FixBS(v);
+        for (int x = block.nextSetBit(0); x >= 0; x = block.nextSetBit(x + 1)) {
+            fbs.set(apply(g, x));
+        }
+        return fbs;
+    }
+
+    public FixBS mapBlock(int[] block, int g) {
+        FixBS fbs = new FixBS(v);
+        for (int x : block) {
+            fbs.set(apply(g, x));
+        }
+        return fbs;
+    }
+
+    public FixBS evenDiffs() {
+        FixBS result = new FixBS(projections.length);
+        for (int fst : oBeg) {
+            for (int snd = fst + 1; snd < v; snd++) {
+                for (int trd = snd + 1; trd < v; trd++) {
+                    for (int four = trd + 1; four < v; four++) {
+                        int[] arr = new int[]{fst, snd, trd, four};
+                        FixBS fbs = new FixBS(projections.length);
+                        for (int[] perm : perms) {
+                            fbs.set(diffIdx(arr[perm[0]], arr[perm[1]], arr[perm[2]], arr[perm[3]]));
+                        }
+                        if (fbs.cardinality() < 24 || preImage(fst, fst).intersection(preImage(snd, snd))
+                                .intersection(preImage(trd, trd)).intersection(preImage(four, four)).cardinality() > 1) {
+                            result.or(fbs);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     public boolean minimal(FixBS block) {
@@ -343,46 +392,8 @@ public class GSpaceQuad {
         });
     }
 
-    public boolean twoMinimal(StateTr[] states) {
-        for (int[] auth : auths) {
-            FixBS[] mapped = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS bl = states[i].block();
-                FixBS block = new FixBS(v);
-                for (int el = bl.nextSetBit(0); el >= 0; el = bl.nextSetBit(el + 1)) {
-                    block.set(auth[el]);
-                }
-                mapped[i] = block;
-            }
-            if (mapped[0].compareTo(mapped[1]) > 0) {
-                FixBS tmp = mapped[1];
-                mapped[1] = mapped[0];
-                mapped[0] = tmp;
-            }
-            int cmp = mapped[0].compareTo(states[0].block());
-            if (cmp < 0 || cmp == 0 && mapped[1].compareTo(states[1].block()) < 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public FixBS minimalBlock(FixBS block) {
-        FixBS result = block;
-        for (int[] auth : auths) {
-            FixBS alt = new FixBS(v);
-            for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                alt.set(auth[el]);
-            }
-            if (alt.compareTo(result) < 0) {
-                result = alt;
-            }
-        }
-        return result;
-    }
-
-    public FixBS[] minimalBlocks(FixBS[] blocks) {
-        FixBS[] result = blocks;
+    public boolean minimal(StateQuad[] states) {
+        FixBS[] blocks = Arrays.stream(states).map(StateQuad::block).sorted().toArray(FixBS[]::new);
         ex: for (int[] auth : auths) {
             FixBS[] altBlocks = new FixBS[blocks.length];
             for (int i = 0; i < blocks.length; i++) {
@@ -395,33 +406,7 @@ public class GSpaceQuad {
             }
             Arrays.sort(altBlocks);
             for (int i = 0; i < blocks.length; i++) {
-                int cmp = altBlocks[i].compareTo(result[i]);
-                if (cmp < 0) {
-                    result = altBlocks;
-                    break;
-                }
-                if (cmp > 0) {
-                    continue ex;
-                }
-            }
-        }
-        return result;
-    }
-
-    public boolean minimal(StateQuad[] states) {
-        ex: for (int[] auth : auths) {
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
-                FixBS alt = new FixBS(v);
-                for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                    alt.set(auth[el]);
-                }
-                altBlocks[i] = alt;
-            }
-            Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
+                int cmp = altBlocks[i].compareTo(blocks[i]);
                 if (cmp < 0) {
                     return false;
                 }
@@ -434,10 +419,11 @@ public class GSpaceQuad {
     }
 
     public boolean parMinimal(StateQuad[] states) {
+        FixBS[] blocks = Arrays.stream(states).map(StateQuad::block).sorted().toArray(FixBS[]::new);
         return Arrays.stream(auths).parallel().allMatch(auth -> {
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
+            FixBS[] altBlocks = new FixBS[blocks.length];
+            for (int i = 0; i < blocks.length; i++) {
+                FixBS block = blocks[i];
                 FixBS alt = new FixBS(v);
                 for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
                     alt.set(auth[el]);
@@ -445,8 +431,8 @@ public class GSpaceQuad {
                 altBlocks[i] = alt;
             }
             Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
+            for (int i = 0; i < blocks.length; i++) {
+                int cmp = altBlocks[i].compareTo(blocks[i]);
                 if (cmp < 0) {
                     return false;
                 }
@@ -458,31 +444,111 @@ public class GSpaceQuad {
         });
     }
 
-    public boolean relaxedParMinimal(State[] states) {
-        int sz = auths.length;
-        int cnt = sz / v;
-        return IntStream.range(0, cnt).parallel().allMatch(_ -> {
-            int[] auth = auths[ThreadLocalRandom.current().nextInt(sz)];
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
-                FixBS alt = new FixBS(v);
-                for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                    alt.set(auth[el]);
-                }
-                altBlocks[i] = alt;
+    public StateQuad[] getStabilized() {
+        int b = v * (v - 1) * (v - 2) * (v - 3) / k / (k - 1) / (k - 2) / (k - 3);
+        List<SubGroup> sgs = group.subGroups();
+
+        Map<FixBS, StateQuad> states = new ConcurrentHashMap<>();
+        sgs.parallelStream().forEach(sg -> {
+            if (sg.order() == 1 || group.order() / sg.order() > b) {
+                return;
             }
-            Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
-                if (cmp < 0) {
-                    return false;
+            Consumer<FixBS> cons = fbs -> {
+                StateQuad state = checkCorrect(fbs, sg.elems());
+                if (state != null) {
+                    states.putIfAbsent(fbs, state);
                 }
-                if (cmp > 0) {
-                    return true;
-                }
-            }
-            return true;
+            };
+            subStabilized(sg, cons);
         });
+        return states.values().toArray(StateQuad[]::new);
+    }
+
+    private List<int[]> cosets(SubGroup sg) {
+        List<int[]> cosets = new ArrayList<>();
+        ex: for (int x = 0; x < v; x++) {
+            FixBS coset = new FixBS(v);
+            for (int g : sg.arr()) {
+                int app = apply(g, x);
+                if (app < x) {
+                    continue ex;
+                }
+                coset.set(app);
+            }
+            if (coset.cardinality() <= k) {
+                cosets.add(coset.toArray());
+            }
+        }
+        return cosets;
+    }
+
+    private void subStabilized(SubGroup sg, Consumer<FixBS> cons) {
+        List<int[]> cosets = cosets(sg);
+        int[] initial = IntStream.range(0, cosets.size()).filter(i -> Arrays.stream(oBeg)
+                .anyMatch(ob -> Arrays.binarySearch(cosets.get(i), ob) >= 0)).toArray();
+        for (int i : initial) {
+            int[] fst = cosets.get(i);
+            FixBS fbs = FixBS.of(v, fst);
+            if (fst.length == k) {
+                cons.accept(fbs);
+                continue;
+            }
+            findStab(cosets, i, fbs, cons);
+        }
+    }
+
+    private void findStab(List<int[]> cosets, int idx, FixBS state, Consumer<FixBS> cons) {
+        int card = state.cardinality();
+        if (card == k) {
+            cons.accept(state);
+            return;
+        }
+        for (int i = idx + 1; i < cosets.size(); i++) {
+            int[] cos = cosets.get(i);
+            if (card + cos.length > k) {
+                continue;
+            }
+            FixBS nextSt = state.copy();
+            for (int el : cos) {
+                nextSt.set(el);
+            }
+            findStab(cosets, i, nextSt, cons);
+        }
+    }
+
+    private StateQuad checkCorrect(FixBS block, FixBS stab) {
+        Map<Integer, FixBS> coveredDiffs = new HashMap<>();
+        FixBS diffSet = new FixBS(diffLength());
+        FixBS stabilizer = new FixBS(group.order());
+        for (int g = 0; g < group.order(); g++) {
+            FixBS fbs = mapBlock(block, g);
+            int cmp = fbs.compareTo(block);
+            if (cmp < 0) {
+                return null;
+            }
+            if (cmp == 0) {
+                stabilizer.set(g);
+            }
+            for (int i = fbs.nextSetBit(0); i >= 0; i = fbs.nextSetBit(i + 1)) {
+                for (int j = fbs.nextSetBit(i + 1); j >= 0; j = fbs.nextSetBit(j + 1)) {
+                    for (int l = fbs.nextSetBit(j + 1); l >= 0; l = fbs.nextSetBit(l + 1)) {
+                        for (int m = fbs.nextSetBit(l + 1); m >= 0; m = fbs.nextSetBit(m + 1)) {
+                            FixBS prev = coveredDiffs.put(to(i, j, l, m), fbs);
+                            if (prev != null && !prev.equals(fbs)) {
+                                return null;
+                            }
+                            int[] arr = new int[]{i, j, l, m};
+                            for (int[] perm : perms) {
+                                diffSet.set(diffIdx(arr[perm[0]], arr[perm[1]], arr[perm[2]], arr[perm[3]]));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!stab.equals(stabilizer)) {
+            return null;
+        }
+        return new StateQuad(block, stabilizer, diffSet, new int[0][], block.cardinality());
     }
 }

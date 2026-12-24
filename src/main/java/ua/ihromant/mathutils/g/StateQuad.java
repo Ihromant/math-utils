@@ -8,7 +8,7 @@ import java.util.Arrays;
 public record StateQuad(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diffs, int size) {
     private static final int[][] perms = Combinatorics.permutations(new int[]{0, 1, 2, 3}).toArray(int[][]::new);
 
-    public StateQuad acceptElem(GSpaceQuad gSpace, FixBS globalFilter, int val) {
+    public StateQuad acceptElem(GSpaceQuad gSpace, OrbitFilter globalFilter, int val) {
         int v = gSpace.v();
         int k = gSpace.k();
         FixBS newBlock = block.copy();
@@ -27,7 +27,7 @@ public record StateQuad(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] di
                 return null;
             }
             FixBS stabExt = new FixBS(gSpace.gOrd());
-            for (int a = block.nextSetBit(0); a >= 0; a = newBlock.nextSetBit(a + 1)) {
+            for (int a = newBlock.nextSetBit(0); a >= 0; a = newBlock.nextSetBit(a + 1)) {
                 for (int b = newBlock.nextSetBit(a + 1); b >= 0; b = newBlock.nextSetBit(b + 1)) {
                     for (int c = newBlock.nextSetBit(b + 1); c >= 0; c = newBlock.nextSetBit(c + 1)) {
                         stabExt.or(gSpace.preImage(a, a).intersection(gSpace.preImage(b, b)).intersection(gSpace.preImage(c, c))
@@ -39,10 +39,10 @@ public record StateQuad(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] di
                             int trd = arr[perm[2]];
                             int four = arr[perm[3]];
                             int cmb = gSpace.to(fst, snd, trd, four);
-                            if (globalFilter.get(cmb)) {
+                            int compComb = gSpace.diffIdx(cmb);
+                            if (globalFilter.intersects(gSpace.projection(compComb))) {
                                 return null;
                             }
-                            int compComb = gSpace.diffIdx(cmb);
                             int[] exComp = newDiffs[compComb];
                             if (exComp != null) {
                                 for (int diff : exComp) {
@@ -80,9 +80,9 @@ public record StateQuad(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] di
         return new StateQuad(newBlock, newStabilizer, newDiffSet, newDiffs, sz);
     }
 
-    public void updateFilter(FixBS filter, GSpaceQuad space) {
+    public void updateFilter(OrbitFilter filter, GSpaceQuad space) {
         for (int i = diffSet.nextSetBit(0); i >= 0; i = diffSet.nextSetBit(i + 1)) {
-            filter.or(space.difference(i));
+            filter.or(space.projection(i));
         }
     }
 }
