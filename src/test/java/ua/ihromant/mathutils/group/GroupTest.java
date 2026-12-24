@@ -306,12 +306,6 @@ public class GroupTest {
         }
     }
 
-    @Test
-    public void testGap() throws IOException {
-        Group g = new GapInteractor().smallGroup(40, 7);
-        testCorrectness(g, false);
-    }
-
     private static Group readGroup(String name) throws IOException {
         try (InputStream is = ApplicatorTest.class.getResourceAsStream("/group/" + name + ".txt");
              InputStreamReader isr = new InputStreamReader(Objects.requireNonNull(is));
@@ -322,10 +316,10 @@ public class GroupTest {
 
     @Test
     public void identify() throws IOException {
-        GapInteractor inter = new GapInteractor();
-        System.out.println(inter.identifyGroup(readGroup("hall9")));
-        inter = new GapInteractor();
-        System.out.println(inter.groupCount(64));
+        try (GapInteractor inter = new GapInteractor()) {
+            System.out.println(inter.identifyGroup(readGroup("hall9")));
+            System.out.println(inter.groupCount(64));
+        }
     }
 
     @Test

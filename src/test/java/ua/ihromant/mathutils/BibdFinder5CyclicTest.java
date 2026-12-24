@@ -317,7 +317,7 @@ public class BibdFinder5CyclicTest {
     private static void generateAlt(Group group, int fixed, int k, Consumer<State[]> consumer) throws IOException {
         int v = group.order() + fixed;
         int[][] auths = auth(group);
-        System.out.println(group.name() + " " + new GapInteractor().identifyGroup(group) + " " + v + " " + k + " auths: " + auths.length);
+        System.out.println(group.name() + " " + GroupIndex.identify(group) + " " + v + " " + k + " auths: " + auths.length);
         Group table = group.asTable();
         FixBS filter = new FixBS(v);
         State[] design = new State[0];
@@ -376,7 +376,7 @@ public class BibdFinder5CyclicTest {
 
     private static void generate(Group group, int v, int k) throws IOException {
         int[][] auths = auth(group);
-        System.out.println(group.name() + " " + new GapInteractor().identifyGroup(group) + " " + v + " " + k + " auths: " + auths.length);
+        System.out.println(group.name() + " " + GroupIndex.identify(group) + " " + v + " " + k + " auths: " + auths.length);
         Group table = group.asTable();
         FixBS filter = new FixBS(v);
         State[] design = new State[0];

@@ -2,6 +2,8 @@ package ua.ihromant.mathutils.group;
 
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -9,25 +11,44 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-public class GapInteractor {
-    public static final String ANSI_RED = "\u001B[31m";
+public class GapInteractor implements AutoCloseable {
+    private static final String SENTINEL = "__GAP_END__";
+
     private final Process process;
+    private final BufferedWriter writer;
+    private final BufferedReader reader;
     private final ObjectMapper om = new ObjectMapper();
 
     public GapInteractor() throws IOException {
-        this.process = new ProcessBuilder().directory(new File("/home/ihromant/maths/gap-4.14.0")).command("./gap").start();
+        this.process = new ProcessBuilder("./gap", "-q", "-x", "100000")
+                .directory(new File("/home/ihromant/maths/gap-4.14.0"))
+                .redirectErrorStream(true)
+                .start();
+        this.writer = process.outputWriter();
+        this.reader = process.inputReader();
+
+        // Load LOOPS once at startup and wait until GAP is ready
+        eval("LoadPackage(\"LOOPS\");");
+    }
+
+    private synchronized String eval(String command) throws IOException {
+        writer.write(command);
+        writer.write("\nPrint(\"\\n" + SENTINEL + "\\n\");\n");
+        writer.flush();
+
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.equals(SENTINEL)) {
+                break;
+            }
+            sb.append(line);
+        }
+        return sb.toString().trim();
     }
 
     public Group smallGroup(int order, int index) throws IOException {
-        process.outputWriter().write("LoadPackage(\"LOOPS\");\n");
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
-        process.outputWriter().write("CayleyTable(IntoLoop(SmallGroup(" + order + "," + index + ")));\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        String joined = process.inputReader().lines().dropWhile(l -> !l.contains("true")).skip(2).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            return idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-        }).collect(Collectors.joining());
+        String joined = eval("CayleyTable(IntoLoop(SmallGroup(" + order + "," + index + ")));");
         int[][] arr = om.readValue(joined, int[][].class);
         int[][] table = new int[order][order];
         for (int i = 0; i < order; i++) {
@@ -35,65 +56,54 @@ public class GapInteractor {
                 table[i][j] = arr[i][j] - 1;
             }
         }
-        process.destroyForcibly();
         return new TableGroup("SG(" + order + "," + index + ")", table);
     }
 
     public String identifyGroup(Group g) throws IOException {
-        process.outputWriter().write("LoadPackage(\"LOOPS\");\n");
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
         String repr = Arrays.deepToString(g.asTable().table());
-        process.outputWriter().write("StructureDescription(IntoGroup(LoopByCayleyTable(" + repr + ")));\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        String joined = process.inputReader().lines().dropWhile(l -> !l.contains("true")).skip(2).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            return idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-        }).collect(Collectors.joining());
-        process.destroyForcibly();
-        return joined;
+        return eval("StructureDescription(IntoGroup(LoopByCayleyTable(" + repr + ")));");
     }
 
     public int groupId(Group g) throws IOException {
-        process.outputWriter().write("LoadPackage(\"LOOPS\");\n");
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
         String repr = Arrays.deepToString(g.asTable().table());
-        process.outputWriter().write("IdGroup(IntoGroup(LoopByCayleyTable(" + repr + ")));\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        String joined = process.inputReader().lines().dropWhile(l -> !l.contains("true")).skip(2).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            return idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-        }).collect(Collectors.joining());
-        process.destroyForcibly();
+        String joined = eval("IdGroup(IntoGroup(LoopByCayleyTable(" + repr + ")));");
         return om.readValue(joined, int[].class)[1];
     }
 
     public int groupCount(int order) throws IOException {
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
-        process.outputWriter().write("NumberSmallGroups(" + order + ");\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        int result = Integer.parseInt(process.inputReader().lines().dropWhile(l -> !l.contains("false")).skip(1).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            return idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-        }).findFirst().orElseThrow());
-        process.destroyForcibly();
-        return result;
+        return Integer.parseInt(eval("NumberSmallGroups(" + order + ");"));
     }
 
     public List<List<List<Integer>>> gapCycles(int order, int index) throws IOException {
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
-        process.outputWriter().write("Print(PrintString(GeneratorsOfGroup(Image(IsomorphismPermGroup(SmallGroup(" + order + "," + index + "))))));\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        String line = process.inputReader().lines().dropWhile(l -> !l.contains("false")).skip(1).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            String ln = idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-            return ln.replace(" ", "").replace("\\", "");
-        }).collect(Collectors.joining());
-        process.destroyForcibly();
+        String line = eval(
+                "Print(PrintString(GeneratorsOfGroup(Image(IsomorphismPermGroup(SmallGroup("
+                        + order + "," + index + "))))));"
+        ).replace(" ", "").replace("\\", "");
         return parseCycles(line);
+    }
+
+    public String identifyByCycles(List<List<List<Integer>>> cycles) throws IOException {
+        String repr = cycles.stream()
+                .map(base -> base.stream()
+                        .map(l -> l.stream().map(Object::toString)
+                                .collect(Collectors.joining(",", "(", ")")))
+                        .collect(Collectors.joining()))
+                .collect(Collectors.joining(",", "[", "]"));
+        return eval("StructureDescription(Group(" + repr + "));");
+    }
+
+    @Override
+    public synchronized void close() throws IOException {
+        if (process.isAlive()) {
+            try {
+                writer.write("quit;\n");
+                writer.flush();
+            } catch (IOException ignored) {
+                // Process may already be closing
+            } finally {
+                process.destroy();
+            }
+        }
     }
 
     public static List<List<List<Integer>>> parseCycles(String line) {
@@ -129,28 +139,10 @@ public class GapInteractor {
 
     private static int findNext(String s, int from) {
         for (int i = from + 1; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!Character.isDigit(c)) {
+            if (!Character.isDigit(s.charAt(i))) {
                 return i;
             }
         }
         return s.length();
-    }
-
-    public String identifyByCycles(List<List<List<Integer>>> cycles) throws IOException {
-        process.outputWriter().write("IsPackageLoaded(\"LOOPS\");\n");
-        String repr = cycles.stream().map(base -> {
-            return base.stream().map(l -> l.stream().map(Object::toString)
-                    .collect(Collectors.joining(",", "(", ")"))).collect(Collectors.joining());
-        }).collect(Collectors.joining(",", "[", "]"));
-        process.outputWriter().write("StructureDescription(Group(" + repr + "));\n");
-        process.outputWriter().write("quit;\n");
-        process.outputWriter().flush();
-        String joined = process.inputReader().lines().dropWhile(l -> !l.contains("false")).skip(1).map(l -> {
-            int idx = l.lastIndexOf(ANSI_RED);
-            return idx < 0 ? l : l.substring(idx + ANSI_RED.length());
-        }).collect(Collectors.joining());
-        process.destroyForcibly();
-        return joined;
     }
 }

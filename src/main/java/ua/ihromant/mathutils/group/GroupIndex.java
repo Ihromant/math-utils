@@ -9,37 +9,55 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 public class GroupIndex {
+    private static volatile GapInteractor instance;
+
+    private static GapInteractor gap() throws IOException {
+        if (instance == null) {
+            synchronized (GroupIndex.class) {
+                if (instance == null) {
+                    instance = new GapInteractor();
+                    Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                        try {
+                            instance.close();
+                        } catch (IOException ignored) {}
+                    }));
+                }
+            }
+        }
+        return instance;
+    }
+
     public static Group group(int order, int index) throws IOException {
         System.out.println("Reading SmallGroup(" + order + "," + index + ")");
-        return new GapInteractor().smallGroup(order, index);
+        return gap().smallGroup(order, index);
     }
 
     public static String identify(Group g) throws IOException {
         if (g.order() > 2000) {
             return "Large order " + g.order();
         }
-        return new GapInteractor().identifyGroup(g);
+        return gap().identifyGroup(g);
     }
 
     public static int groupId(Group g) throws IOException {
         if (g.order() > 2000) {
             return -1;
         }
-        return new GapInteractor().groupId(g);
+        return gap().groupId(g);
     }
 
     public static int groupCount(int order) throws IOException {
-        return new GapInteractor().groupCount(order);
+        return gap().groupCount(order);
     }
 
     public static GapGroup gapGroup(int order, int idx) throws IOException {
-        List<List<List<Integer>>> cycles = new GapInteractor().gapCycles(order, idx);
+        List<List<List<Integer>>> cycles = gap().gapCycles(order, idx);
         int[][] gens = toGens(cycles);
         return new GapGroup(permGroup(gens).asTable(), cycles);
     }
 
     public static String identify(GapGroup gg) throws IOException {
-        return new GapInteractor().identifyByCycles(gg.cycles());
+        return gap().identifyByCycles(gg.cycles());
     }
 
     public static int[][] toGens(List<List<List<Integer>>> cycles) {
