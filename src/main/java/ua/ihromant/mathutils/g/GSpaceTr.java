@@ -404,46 +404,8 @@ public class GSpaceTr {
         });
     }
 
-    public boolean twoMinimal(StateTr[] states) {
-        for (int[] auth : auths) {
-            FixBS[] mapped = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS bl = states[i].block();
-                FixBS block = new FixBS(v);
-                for (int el = bl.nextSetBit(0); el >= 0; el = bl.nextSetBit(el + 1)) {
-                    block.set(auth[el]);
-                }
-                mapped[i] = block;
-            }
-            if (mapped[0].compareTo(mapped[1]) > 0) {
-                FixBS tmp = mapped[1];
-                mapped[1] = mapped[0];
-                mapped[0] = tmp;
-            }
-            int cmp = mapped[0].compareTo(states[0].block());
-            if (cmp < 0 || cmp == 0 && mapped[1].compareTo(states[1].block()) < 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    public FixBS minimalBlock(FixBS block) {
-        FixBS result = block;
-        for (int[] auth : auths) {
-            FixBS alt = new FixBS(v);
-            for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                alt.set(auth[el]);
-            }
-            if (alt.compareTo(result) < 0) {
-                result = alt;
-            }
-        }
-        return result;
-    }
-
-    public FixBS[] minimalBlocks(FixBS[] blocks) {
-        FixBS[] result = blocks;
+    public boolean minimal(StateTr[] states) {
+        FixBS[] blocks = Arrays.stream(states).map(StateTr::block).sorted().toArray(FixBS[]::new);
         ex: for (int[] auth : auths) {
             FixBS[] altBlocks = new FixBS[blocks.length];
             for (int i = 0; i < blocks.length; i++) {
@@ -456,33 +418,7 @@ public class GSpaceTr {
             }
             Arrays.sort(altBlocks);
             for (int i = 0; i < blocks.length; i++) {
-                int cmp = altBlocks[i].compareTo(result[i]);
-                if (cmp < 0) {
-                    result = altBlocks;
-                    break;
-                }
-                if (cmp > 0) {
-                    continue ex;
-                }
-            }
-        }
-        return result;
-    }
-
-    public boolean minimal(StateTr[] states) {
-        ex: for (int[] auth : auths) {
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
-                FixBS alt = new FixBS(v);
-                for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                    alt.set(auth[el]);
-                }
-                altBlocks[i] = alt;
-            }
-            Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
+                int cmp = altBlocks[i].compareTo(blocks[i]);
                 if (cmp < 0) {
                     return false;
                 }
@@ -495,10 +431,11 @@ public class GSpaceTr {
     }
 
     public boolean parMinimal(StateTr[] states) {
+        FixBS[] blocks = Arrays.stream(states).map(StateTr::block).sorted().toArray(FixBS[]::new);
         return Arrays.stream(auths).parallel().allMatch(auth -> {
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
+            FixBS[] altBlocks = new FixBS[blocks.length];
+            for (int i = 0; i < blocks.length; i++) {
+                FixBS block = blocks[i];
                 FixBS alt = new FixBS(v);
                 for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
                     alt.set(auth[el]);
@@ -506,36 +443,8 @@ public class GSpaceTr {
                 altBlocks[i] = alt;
             }
             Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
-                if (cmp < 0) {
-                    return false;
-                }
-                if (cmp > 0) {
-                    return true;
-                }
-            }
-            return true;
-        });
-    }
-
-    public boolean relaxedParMinimal(State[] states) {
-        int sz = auths.length;
-        int cnt = sz / v;
-        return IntStream.range(0, cnt).parallel().allMatch(_ -> {
-            int[] auth = auths[ThreadLocalRandom.current().nextInt(sz)];
-            FixBS[] altBlocks = new FixBS[states.length];
-            for (int i = 0; i < states.length; i++) {
-                FixBS block = states[i].block();
-                FixBS alt = new FixBS(v);
-                for (int el = block.nextSetBit(0); el >= 0; el = block.nextSetBit(el + 1)) {
-                    alt.set(auth[el]);
-                }
-                altBlocks[i] = alt;
-            }
-            Arrays.sort(altBlocks);
-            for (int i = 0; i < states.length; i++) {
-                int cmp = altBlocks[i].compareTo(states[i].block());
+            for (int i = 0; i < blocks.length; i++) {
+                int cmp = altBlocks[i].compareTo(blocks[i]);
                 if (cmp < 0) {
                     return false;
                 }
