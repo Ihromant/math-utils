@@ -16,7 +16,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
@@ -25,7 +24,8 @@ public class QuadTest {
     public void logDesigns() throws IOException {
         int k = 7;
         Group group = new CyclicGroup(23);
-        GSpaceQuad space = new GSpaceQuad(k, group, true, 1);
+        int[] orbits = new int[]{23};
+        GSpaceQuad space = new GSpaceQuad(k, group, true, group.gSpaceConfigs(orbits).getFirst());
         int v = space.v();
         System.out.println(GroupIndex.identify(group) + " " + space.v() + " " + k + " auths: " + space.authLength());
         int biQuad = v * v * v * v;
@@ -57,17 +57,16 @@ public class QuadTest {
     public void twoStageMul1() throws IOException {
         int k = 7;
         int gs = 23;
-        int mt = 1;
+        int[] orbits = new int[]{gs};
         int c = GroupIndex.groupCount(gs);
         System.out.println(c);
         for (int j = 1; j <= c; j++) {
             Group group = GroupIndex.group(gs, j);
             Map<Integer, List<SubGroup>> subs = group.groupedSubGroups();
-            for (int t = 0; t < subs.getOrDefault(mt, List.of()).size(); t++) {
-                //for (int u = 0; u < subs.getOrDefault(48, List.of()).size(); u++) {
+            for (SubGroup[] config : group.gSpaceConfigs(orbits)) {
                 GSpaceQuad space;
                 try {
-                    space = new GSpaceQuad(k, group, true, new int[][]{{mt, t}});
+                    space = new GSpaceQuad(k, group, true, config);
                 } catch (IllegalArgumentException e) {
                     System.out.println("Not empty");
                     continue;
@@ -129,7 +128,6 @@ public class QuadTest {
                     }
                 });
                 System.out.println("Results " + ai);
-                //}
             }
         }
     }
@@ -139,8 +137,8 @@ public class QuadTest {
         int k = 7;
         int v = 23;
         int orbits = 1;
-        int[][] splits = splits(v, orbits);
-        generateConfigs(splits, (group, conf) -> {
+        int[][] splits = TriplesTest.splits(v, orbits);
+        TriplesTest.generateConfigs(splits, (group, conf) -> {
             GSpaceQuad space;
             try {
                 space = new GSpaceQuad(k, group, true, conf);
@@ -148,7 +146,8 @@ public class QuadTest {
                 System.out.println("Not empty");
                 return;
             }
-            System.out.println(group.name() + " " + space.v() + " " + k + " conf: " + Arrays.deepToString(conf) + " auths: " + space.authLength());
+            int[][] idxes = Arrays.stream(conf).map(sg -> new int[]{sg.order(), sg.idx()}).toArray(int[][]::new);
+            System.out.println(group.name() + " " + space.v() + " " + k + " conf: " + Arrays.deepToString(idxes) + " auths: " + space.authLength());
             int biQuad = v * v * v * v;
             List<StateQuad> singles = Collections.synchronizedList(new ArrayList<>());
             StateQuad state = space.forInitial(0, 1, 2, 3);
@@ -205,66 +204,6 @@ public class QuadTest {
             });
             System.out.println("Results " + ai);
         });
-    }
-
-    private static void generateConfigs(int[][] splits, BiConsumer<Group, int[][]> cons) throws IOException {
-        for (int[] split : splits) {
-            int lcm = lcm(split);
-            if (lcm % 16 == 0) {
-                System.out.println("Skipping " + Arrays.toString(split) + " as it will have too big group");
-                continue;
-            }
-            int gc = GroupIndex.groupCount(lcm);
-            for (int i = 1; i <= gc; i++) {
-                Group gr = GroupIndex.group(lcm, i);
-                recur(gr, split, new int[split.length][], 0, cons);
-            }
-        }
-    }
-
-    private static void recur(Group gr, int[] split, int[][] curr, int idx, BiConsumer<Group, int[][]> cons) {
-        if (idx == split.length) {
-            cons.accept(gr, curr);
-            return;
-        }
-        int ol = split[idx];
-        int gs = gr.order() / ol;
-        List<SubGroup> sgs = gr.groupedSubGroups().getOrDefault(gs, List.of());
-        for (int i = 0; i < sgs.size(); i++) {
-            int[][] nextCurr = curr.clone();
-            nextCurr[idx] = new int[]{gs, i};
-            recur(gr, split, nextCurr, idx + 1, cons);
-        }
-    }
-
-    private static int lcm(int[] from) {
-        return Arrays.stream(from).reduce(1, (a, b) -> a * b / Combinatorics.gcd(a, b));
-    }
-
-    private static int[][] splits(int from, int parts) {
-        List<int[]> result = new ArrayList<>();
-        int[] base = new int[parts];
-        recur(base, from, 0, result::add);
-        return result.toArray(int[][]::new);
-    }
-
-    private static void recur(int[] base, int left, int idx, Consumer<int[]> cons) {
-        int lstIdx = idx - 1;
-        int from = lstIdx < 0 ? 1 : base[lstIdx];
-        if (left < from) {
-            return;
-        }
-        if (idx == base.length - 1) {
-            int[] res = base.clone();
-            res[idx] = left;
-            cons.accept(res);
-            return;
-        }
-        for (int i = from; i < left; i++) {
-            int[] next = base.clone();
-            next[idx] = i;
-            recur(next, left - i, idx + 1, cons);
-        }
     }
 
     private static void searchDesigns(GSpaceQuad space, FixBS filter, StateQuad[] currDesign, StateQuad state, int fst, int snd, int last, BiPredicate<StateQuad[], FixBS> cons) {

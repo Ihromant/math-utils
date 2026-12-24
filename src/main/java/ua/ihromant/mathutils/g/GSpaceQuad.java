@@ -11,7 +11,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
@@ -34,25 +33,6 @@ public class GSpaceQuad {
     private final StateQuad[][][][] statesCache;
 
     private final int[][] auths;
-
-    public GSpaceQuad(int k, Group group, boolean genAuths, int[][] comps) {
-        this(k, group.asTable(), genAuths, sgs(group, comps));
-    }
-
-    public GSpaceQuad(int k, Group group, boolean genAuths, int... comps) {
-        this(k, group.asTable(), genAuths, sgs(group, comps));
-    }
-
-    private static SubGroup[] sgs(Group gr, int[][] comps) {
-        Map<Integer, List<SubGroup>> subGroups = gr.asTable().groupedSubGroups();
-        //System.out.println(subGroups.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().size())));
-        return Arrays.stream(comps).map(pr -> subGroups.get(pr[0]).get(pr[1])).toArray(SubGroup[]::new);
-    }
-
-    private static SubGroup[] sgs(Group gr, int... comps) {
-        List<SubGroup> subGroups = gr.asTable().subGroups();
-        return Arrays.stream(comps).mapToObj(sz -> subGroups.stream().filter(sg -> sg.order() == sz).findAny().orElseThrow()).toArray(SubGroup[]::new);
-    }
 
     public GSpaceQuad(int k, Group table, boolean genAuths, SubGroup... subs) {
         this.group = table;
