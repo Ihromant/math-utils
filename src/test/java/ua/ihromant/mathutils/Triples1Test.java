@@ -395,34 +395,36 @@ public class Triples1Test {
         }
     }
 
-    private static FixBS diffs(GSpaceTr sp, int a, int b, int p) {
-        FixBS diffs = new FixBS(sp.diffLength());
-        diffs.set(sp.diffIdx(a, b, p));
-        diffs.set(sp.diffIdx(b, a, p));
-        diffs.set(sp.diffIdx(a, p, b));
-        diffs.set(sp.diffIdx(b, p, a));
-        diffs.set(sp.diffIdx(p, a, b));
-        diffs.set(sp.diffIdx(p, b, a));
-        return diffs;
-    }
-
     public record NSState(int[] block, FixBS diffSet) {
         public NSState acceptElem(GSpaceTr sp, int p) {
-            int[] newBlock = Arrays.copyOf(block, block.length + 1);
-            newBlock[block.length] = p;
+            int bl = block.length;
             FixBS newDiffSet = diffSet.copy();
-            for (int a : block) {
-                for (int b : block) {
-                    if (a >= b) {
-                        continue;
-                    }
-                    FixBS diffs = diffs(sp, a, b, p);
-                    if (diffs.cardinality() < 6 || newDiffSet.intersects(diffs)) {
-                        return null;
-                    }
-                    newDiffSet.or(diffs);
+            for (int i = 0; i < bl; i++) {
+                int a = block[i];
+                for (int j = i + 1; j < bl; j++) {
+                    int b = block[j];
+                    int d0 = sp.diffIdx(a, b, p);
+                    if (newDiffSet.get(d0)) return null;
+                    newDiffSet.set(d0);
+                    int d1 = sp.diffIdx(b, a, p);
+                    if (newDiffSet.get(d1)) return null;
+                    newDiffSet.set(d1);
+                    int d2 = sp.diffIdx(a, p, b);
+                    if (newDiffSet.get(d2)) return null;
+                    newDiffSet.set(d2);
+                    int d3 = sp.diffIdx(b, p, a);
+                    if (newDiffSet.get(d3)) return null;
+                    newDiffSet.set(d3);
+                    int d4 = sp.diffIdx(p, a, b);
+                    if (newDiffSet.get(d4)) return null;
+                    newDiffSet.set(d4);
+                    int d5 = sp.diffIdx(p, b, a);
+                    if (newDiffSet.get(d5)) return null;
+                    newDiffSet.set(d5);
                 }
             }
+            int[] newBlock = Arrays.copyOf(block, bl + 1);
+            newBlock[bl] = p;
             return new NSState(newBlock, newDiffSet);
         }
     }
