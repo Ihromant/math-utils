@@ -15,12 +15,12 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
             if (result.block().get(el)) {
                 continue;
             }
-            result = Objects.requireNonNull(result.acceptElem(space, space.emptyFilter(), el));
+            result = Objects.requireNonNull(result.acceptElem(space, space.emptyOf(), el));
         }
         return result;
     }
 
-    public StateTr acceptElem(GSpaceTr gSpace, FixBS globalFilter, int val) {
+    public StateTr acceptElem(GSpaceTr gSpace, OrbitFilter globalFilter, int val) {
         int v = gSpace.v();
         int k = gSpace.k();
         FixBS newBlock = block.copy();
@@ -47,13 +47,22 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                     int bxa = gSpace.to(b, x, a);
                     int xab = gSpace.to(x, a, b);
                     int xba = gSpace.to(x, b, a);
-                    if (globalFilter.get(abx) || globalFilter.get(bax) || globalFilter.get(axb) || globalFilter.get(bxa)
-                            || globalFilter.get(xab) || globalFilter.get(xba)) {
+                    int compAbx = gSpace.diffIdx(abx);
+                    int compBax = gSpace.diffIdx(bax);
+                    int compAxb = gSpace.diffIdx(axb);
+                    int compBxa = gSpace.diffIdx(bxa);
+                    int compXab = gSpace.diffIdx(xab);
+                    int compXba = gSpace.diffIdx(xba);
+                    if (globalFilter.intersects(gSpace.projection(compAbx))
+                            || globalFilter.intersects(gSpace.projection(compBax))
+                            || globalFilter.intersects(gSpace.projection(compAxb))
+                            || globalFilter.intersects(gSpace.projection(compBxa))
+                            || globalFilter.intersects(gSpace.projection(compXab))
+                            || globalFilter.intersects(gSpace.projection(compXba))) {
                         return null;
                     }
                     stabExt.or(gSpace.preImage(a, a).intersection(gSpace.preImage(b, b)).intersection(gSpace.preImage(x, x)));
 
-                    int compAbx = gSpace.diffIdx(abx);
                     int[] exAbx = newDiffs[compAbx];
                     if (exAbx != null) {
                         for (int diff : exAbx) {
@@ -70,7 +79,6 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                         newDiffSet.set(compAbx);
                     }
 
-                    int compBax = gSpace.diffIdx(bax);
                     int[] exBax = newDiffs[compBax];
                     if (exBax != null) {
                         for (int diff : exBax) {
@@ -87,7 +95,6 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                         newDiffSet.set(compBax);
                     }
 
-                    int compAxb = gSpace.diffIdx(axb);
                     int[] exAxb = newDiffs[compAxb];
                     if (exAxb != null) {
                         for (int diff : exAxb) {
@@ -104,7 +111,6 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                         newDiffSet.set(compAxb);
                     }
 
-                    int compBxa = gSpace.diffIdx(bxa);
                     int[] exBxa = newDiffs[compBxa];
                     if (exBxa != null) {
                         for (int diff : exBxa) {
@@ -121,7 +127,6 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                         newDiffSet.set(compBxa);
                     }
 
-                    int compXab = gSpace.diffIdx(xab);
                     int[] exXab = newDiffs[compXab];
                     if (exXab != null) {
                         for (int diff : exXab) {
@@ -138,7 +143,6 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
                         newDiffSet.set(compXab);
                     }
 
-                    int compXba = gSpace.diffIdx(xba);
                     int[] exXba = newDiffs[compXba];
                     if (exXba != null) {
                         for (int diff : exXba) {
@@ -172,9 +176,9 @@ public record StateTr(FixBS block, FixBS stabilizer, FixBS diffSet, int[][] diff
         return new StateTr(newBlock, newStabilizer, newDiffSet, newDiffs, sz);
     }
 
-    public void updateFilter(FixBS filter, GSpaceTr space) {
+    public void updateFilter(OrbitFilter filter, GSpaceTr space) {
         for (int i = diffSet.nextSetBit(0); i >= 0; i = diffSet.nextSetBit(i + 1)) {
-            filter.or(space.difference(i));
+            filter.or(space.projection(i));
         }
     }
 }

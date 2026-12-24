@@ -2,6 +2,7 @@ package ua.ihromant.mathutils;
 
 import org.junit.jupiter.api.Test;
 import ua.ihromant.mathutils.g.GSpaceTr;
+import ua.ihromant.mathutils.g.OrbitFilter;
 import ua.ihromant.mathutils.g.StateTr;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.GroupIndex;
@@ -27,15 +28,15 @@ public class TriplesTest {
         GSpaceTr space = new GSpaceTr(k, group, true, 1);
         int v = space.v();
         System.out.println(GroupIndex.identify(group) + " " + space.v() + " " + k + " auths: " + space.authLength());
-        int cube = v * v * v;
+        int sqr = v * v;
         List<StateTr> singles = Collections.synchronizedList(new ArrayList<>());
         StateTr state = space.forInitial(0, 1, 2);
         searchDesignsFirst(space, state, 2, singles::add);
         System.out.println("Singles size: " + singles.size());
         AtomicInteger cnt = new AtomicInteger();
         AtomicInteger ai = new AtomicInteger();
-        BiPredicate<StateTr[], FixBS> fCons = (arr, ftr) -> {
-            if (!ftr.isFull(cube)) {
+        BiPredicate<StateTr[], OrbitFilter> fCons = (arr, ftr) -> {
+            if (ftr.currOrbit(sqr) < ftr.filters().length) {
                 return false;
             }
             ai.incrementAndGet();
@@ -44,7 +45,7 @@ public class TriplesTest {
             return true;
         };
         singles.stream().parallel().forEach(st -> {
-            searchDesigns(space, space.emptyFilter(), new StateTr[0], st, 0, 0, fCons);
+            searchDesigns(space, space.emptyOf(), new StateTr[0], st, 0, 0, fCons);
             int vl = cnt.incrementAndGet();
             if (vl % 100 == 0) {
                 System.out.println(vl);
@@ -74,7 +75,7 @@ public class TriplesTest {
                 }
                 int v = space.v();
                 System.out.println(GroupIndex.identify(group) + " " + space.v() + " " + k + " auths: " + space.authLength());
-                int cube = v * v * v;
+                int sqr = v * v;
                 List<StateTr> singles = Collections.synchronizedList(new ArrayList<>());
                 StateTr state = space.forInitial(0, 1, 2);
                 if (state == null) {
@@ -84,7 +85,7 @@ public class TriplesTest {
                 System.out.println("Singles size: " + singles.size());
                 List<StateTr[]> tuples = new ArrayList<>();
                 List<StateTr[]> sync = Collections.synchronizedList(tuples);
-                BiPredicate<StateTr[], FixBS> sCons = (arr, _) -> {
+                BiPredicate<StateTr[], OrbitFilter> sCons = (arr, _) -> {
                     if (!space.parMinimal(arr)) {
                         return true;
                     }
@@ -96,7 +97,7 @@ public class TriplesTest {
                 };
                 AtomicInteger cnt = new AtomicInteger();
                 singles.stream().parallel().forEach(st -> {
-                    searchDesigns(space, space.emptyFilter(), new StateTr[0], st, 0, 0, sCons);
+                    searchDesigns(space, space.emptyOf(), new StateTr[0], st, 0, 0, sCons);
                     int vl = cnt.incrementAndGet();
                     if (vl % 10 == 0) {
                         System.out.println(vl);
@@ -105,8 +106,8 @@ public class TriplesTest {
                 System.out.println("Tuples " + tuples.size());
                 AtomicInteger ai = new AtomicInteger();
                 cnt.set(0);
-                BiPredicate<StateTr[], FixBS> tCons = (arr, ftr) -> {
-                    if (!ftr.isFull(cube)) {
+                BiPredicate<StateTr[], OrbitFilter> tCons = (arr, ftr) -> {
+                    if (ftr.currOrbit(sqr) < ftr.filters().length) {
                         return false;
                     }
                     if (!space.parMinimal(arr)) {
@@ -119,7 +120,7 @@ public class TriplesTest {
                 };
                 tuples.stream().parallel().forEach(tuple -> {
                     StateTr[] pr = Arrays.copyOf(tuple, tuple.length - 1);
-                    FixBS newFilter = space.emptyFilter().copy();
+                    OrbitFilter newFilter = space.emptyOf();
                     for (StateTr st : pr) {
                         st.updateFilter(newFilter, space);
                     }
@@ -150,7 +151,7 @@ public class TriplesTest {
                 return;
             }
             System.out.println(group.name() + " " + space.v() + " " + k + " conf: " + Arrays.deepToString(conf) + " auths: " + space.authLength());
-            int cube = v * v * v;
+            int sqr = v * v;
             List<StateTr> singles = Collections.synchronizedList(new ArrayList<>());
             StateTr state = space.forInitial(0, 1, 2);
             if (state == null) {
@@ -160,7 +161,7 @@ public class TriplesTest {
             System.out.println("Singles size: " + singles.size());
             List<StateTr[]> tuples = new ArrayList<>();
             List<StateTr[]> sync = Collections.synchronizedList(tuples);
-            BiPredicate<StateTr[], FixBS> sCons = (arr, _) -> {
+            BiPredicate<StateTr[], OrbitFilter> sCons = (arr, _) -> {
                 if (!space.parMinimal(arr)) {
                     return true;
                 }
@@ -172,7 +173,7 @@ public class TriplesTest {
             };
             AtomicInteger cnt = new AtomicInteger();
             singles.stream().parallel().forEach(st -> {
-                searchDesigns(space, space.emptyFilter(), new StateTr[0], st, 0, 0, sCons);
+                searchDesigns(space, space.emptyOf(), new StateTr[0], st, 0, 0, sCons);
                 int vl = cnt.incrementAndGet();
                 if (vl % 10 == 0) {
                     System.out.println(vl);
@@ -181,8 +182,8 @@ public class TriplesTest {
             System.out.println("Tuples " + tuples.size());
             AtomicInteger ai = new AtomicInteger();
             cnt.set(0);
-            BiPredicate<StateTr[], FixBS> tCons = (arr, ftr) -> {
-                if (!ftr.isFull(cube)) {
+            BiPredicate<StateTr[], OrbitFilter> tCons = (arr, ftr) -> {
+                if (ftr.currOrbit(sqr) < ftr.filters().length) {
                     return false;
                 }
                 if (!space.parMinimal(arr)) {
@@ -195,7 +196,7 @@ public class TriplesTest {
             };
             tuples.stream().parallel().forEach(tuple -> {
                 StateTr[] pr = Arrays.copyOf(tuple, tuple.length - 1);
-                FixBS newFilter = space.emptyFilter().copy();
+                OrbitFilter newFilter = space.emptyOf();
                 for (StateTr st : pr) {
                     st.updateFilter(newFilter, space);
                 }
@@ -269,27 +270,31 @@ public class TriplesTest {
         }
     }
 
-    private static void searchDesigns(GSpaceTr space, FixBS filter, StateTr[] currDesign, StateTr state, int fst, int prev, BiPredicate<StateTr[], FixBS> cons) {
+    private static void searchDesigns(GSpaceTr space, OrbitFilter filter, StateTr[] currDesign, StateTr state, int fst, int prev, BiPredicate<StateTr[], OrbitFilter> cons) {
         int v = space.v();
         if (state.size() == space.k()) {
             StateTr[] nextDesign = Arrays.copyOf(currDesign, currDesign.length + 1);
             nextDesign[currDesign.length] = state;
-            FixBS nextFilter = filter.copy();
+            OrbitFilter nextFilter = filter.copy();
             state.updateFilter(nextFilter, space);
             if (cons.test(nextDesign, nextFilter)) {
                 return;
             }
-            int triple = nextFilter.nextClearBit(0);
-            int nextFst = triple / v / v;
-            int trd = triple % v;
-            StateTr nextState = space.forInitial(nextFst, triple / v % v, trd);
-            searchDesigns(space, nextFilter, nextDesign, nextState, nextFst, trd, cons);
+            int nextOrbit = nextFilter.currOrbit(v * v);
+            int yz = nextFilter.filters()[nextOrbit].nextClearBit(0);
+            int nextFst = space.oBeg(nextOrbit);
+            int snd = yz / v;
+            int trd = yz % v;
+            StateTr nextState = space.forInitial(nextFst, snd, trd);
+            if (nextState != null) {
+                searchDesigns(space, nextFilter, nextDesign, nextState, nextFst, trd, cons);
+            }
         } else {
-            int bs = fst * v * v + prev * v;
-            int from = bs + prev + 1;
-            int to = bs + v;
-            for (int tr = filter.nextClearBit(from); tr >= 0 && tr < to; tr = filter.nextClearBit(tr + 1)) {
-                int el = tr % v;
+            FixBS ftr = filter.filters()[space.orbIdx(fst)];
+            int from = prev * v + prev + 1;
+            int to = (prev + 1) * v;
+            for (int yz = ftr.nextClearBit(from); yz >= 0 && yz < to; yz = ftr.nextClearBit(yz + 1)) {
+                int el = yz - prev * v;
                 StateTr nextState = state.acceptElem(space, filter, el);
                 if (nextState != null) {
                     searchDesigns(space, filter, currDesign, nextState, fst, el, cons);
@@ -304,7 +309,7 @@ public class TriplesTest {
             cons.accept(state);
         } else {
             for (int el = prev + 1; el < v; el++) {
-                StateTr nextState = state.acceptElem(space, space.emptyFilter(), el);
+                StateTr nextState = state.acceptElem(space, space.emptyOf(), el);
                 if (nextState != null && space.minimal(nextState.block())) {
                     searchDesignsFirst(space, nextState, el, cons);
                 }

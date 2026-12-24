@@ -2,6 +2,7 @@ package ua.ihromant.mathutils;
 
 import org.junit.jupiter.api.Test;
 import ua.ihromant.mathutils.g.GSpaceTr;
+import ua.ihromant.mathutils.g.OrbitFilter;
 import ua.ihromant.mathutils.g.StateTr;
 import ua.ihromant.mathutils.group.GapGroup;
 import ua.ihromant.mathutils.group.Group;
@@ -57,40 +58,7 @@ public class Triples1Test {
                 };
                 List<List<StateTr>> init = new ArrayList<>();
                 searchShortCliques(space, stab, evenDiffs, null, fCons, init::add);
-                System.out.println("Init " + init.size());
-                AtomicInteger ai = new AtomicInteger();
-                init.parallelStream().forEach(states -> {
-                    int dc = space.diffLength();
-                    FixBS diffSet = new FixBS(space.diffLength());
-                    FixBS filter = space.emptyFilter();
-                    for (StateTr st : states) {
-                        diffSet.or(st.diffSet());
-                        for (int i = st.diffSet().nextSetBit(0); i >= 0; i = st.diffSet().nextSetBit(i + 1)) {
-                            filter.or(space.difference(i));
-                        }
-                    }
-                    int nc = (dc - diffSet.cardinality()) / k / (k - 1) / (k - 2);
-                    if (nc == 0) {
-                        fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                        return;
-                    }
-                    int triple = filter.nextClearBit(0);
-                    int x = triple / v / v;
-                    int y = triple / v % v;
-                    int z = triple % v;
-                    NSState in = new NSState(new int[]{x, y}, diffSet).acceptElem(space, z);
-                    searchDesigns(space, new NSState[]{in}, filter, nst -> {
-                        if (nst.length < nc) {
-                            return false;
-                        }
-                        fCons.accept(states.toArray(StateTr[]::new), nst);
-                        return true;
-                    });
-                    int val = ai.incrementAndGet();
-                    if (val % 1000 == 0) {
-                        System.out.println(val);
-                    }
-                });
+                runFullSearch(space, init, fCons);
             }
         }
     }
@@ -125,44 +93,11 @@ public class Triples1Test {
             };
             List<List<StateTr>> init = new ArrayList<>();
             searchShortCliques(space, stab, evenDiffs, null, fCons, init::add);
-            System.out.println("Init " + init.size());
-            AtomicInteger ai = new AtomicInteger();
-            init.parallelStream().forEach(states -> {
-                int dc = space.diffLength();
-                FixBS diffSet = new FixBS(space.diffLength());
-                FixBS filter = space.emptyFilter();
-                for (StateTr st : states) {
-                    diffSet.or(st.diffSet());
-                    for (int i = st.diffSet().nextSetBit(0); i >= 0; i = st.diffSet().nextSetBit(i + 1)) {
-                        filter.or(space.difference(i));
-                    }
-                }
-                int nc = (dc - diffSet.cardinality()) / k / (k - 1) / (k - 2);
-                if (nc == 0) {
-                    fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                    return;
-                }
-                int triple = filter.nextClearBit(0);
-                int x = triple / v / v;
-                int y = triple / v % v;
-                int z = triple % v;
-                NSState in = new NSState(new int[]{x, y}, diffSet).acceptElem(space, z);
-                searchDesigns(space, new NSState[]{in}, filter, nst -> {
-                    if (nst.length < nc) {
-                        return false;
-                    }
-                    fCons.accept(states.toArray(StateTr[]::new), nst);
-                    return true;
-                });
-                int val = ai.incrementAndGet();
-                if (val % 1000 == 0) {
-                    System.out.println(val);
-                }
-            });
+            runFullSearch(space, init, fCons);
         });
     }
 
-    private static void searchDesigns(GSpaceTr space, NSState[] currDesign, FixBS globalFilter, Predicate<NSState[]> cons) {
+    private static void searchDesigns(GSpaceTr space, NSState[] currDesign, OrbitFilter of, Predicate<NSState[]> cons) {
         int v = space.v();
         int li = currDesign.length - 1;
         NSState last = currDesign[li];
@@ -172,28 +107,33 @@ public class Triples1Test {
             if (cons.test(currDesign)) {
                 return;
             }
-            FixBS newFilter = globalFilter.copy();
+            OrbitFilter nextOf = of.copy();
             for (int i = last.diffSet().nextSetBit(0); i >= 0; i = last.diffSet().nextSetBit(i + 1)) {
-                newFilter.or(space.difference(i));
+                nextOf.or(space.projection(i));
             }
-            int triple = newFilter.nextClearBit(0);
-            int x = triple / v / v;
-            int y = triple / v % v;
-            int z = triple % v;
+            int nextOrbit = nextOf.currOrbit(v * v);
+            int yz = nextOf.filters()[nextOrbit].nextClearBit(0);
+            int x = space.oBeg(nextOrbit);
+            int y = yz / v;
+            int z = yz % v;
             NSState st = new NSState(new int[]{x, y}, last.diffSet()).acceptElem(space, z);
+            if (st == null) {
+                return;
+            }
             NSState[] nextDesign = Arrays.copyOf(currDesign, currDesign.length + 1);
             nextDesign[currDesign.length] = st;
-            searchDesigns(space, nextDesign, newFilter, cons);
+            searchDesigns(space, nextDesign, nextOf, cons);
         } else {
-            int fst = last.block[0];
-            int snd = last.block[last.block.length - 1];
-            int from = space.to(fst, snd, snd + 1);
-            int to = space.to(fst, snd, v);
-            for (int el = globalFilter.nextClearBit(from); el >= 0 && el < to; el = globalFilter.nextClearBit(el + 1)) {
-                NSState nextState = last.acceptElem(space, el % v);
+            int oi = space.orbIdx(block[0]);
+            int snd = block[bl - 1];
+            FixBS ftr = of.filters()[oi];
+            int from = snd * v + snd + 1;
+            int to = (snd + 1) * v;
+            for (int yz = ftr.nextClearBit(from); yz >= 0 && yz < to; yz = ftr.nextClearBit(yz + 1)) {
+                NSState nextState = last.acceptElem(space, yz - snd * v);
                 if (nextState != null) {
                     currDesign[li] = nextState;
-                    searchDesigns(space, currDesign, globalFilter, cons);
+                    searchDesigns(space, currDesign, of, cons);
                 }
             }
         }
@@ -251,42 +191,51 @@ public class Triples1Test {
                     });
                     System.out.println("Block with idx " + idx + " done");
                 });
-                System.out.println("Init " + init.size());
-                AtomicInteger ai = new AtomicInteger();
-                init.parallelStream().forEach(states -> {
-                    int dc = space.diffLength();
-                    FixBS diffSet = new FixBS(space.diffLength());
-                    FixBS filter = space.emptyFilter();
-                    for (StateTr st : states) {
-                        diffSet.or(st.diffSet());
-                        for (int i = st.diffSet().nextSetBit(0); i >= 0; i = st.diffSet().nextSetBit(i + 1)) {
-                            filter.or(space.difference(i));
-                        }
-                    }
-                    int nc = (dc - diffSet.cardinality()) / k / (k - 1) / (k - 2);
-                    if (nc == 0) {
-                        fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
-                        return;
-                    }
-                    int triple = filter.nextClearBit(0);
-                    int x = triple / v / v;
-                    int y = triple / v % v;
-                    int z = triple % v;
-                    NSState in = new NSState(new int[]{x, y}, diffSet).acceptElem(space, z);
-                    searchDesigns(space, new NSState[]{in}, filter, nst -> {
-                        if (nst.length < nc) {
-                            return false;
-                        }
-                        fCons.accept(states.toArray(StateTr[]::new), nst);
-                        return true;
-                    });
-                    int val = ai.incrementAndGet();
-                    if (val % 1000 == 0) {
-                        System.out.println(val);
-                    }
-                });
+                runFullSearch(space, init, fCons);
             }
         }
+    }
+
+    private static void runFullSearch(GSpaceTr space, List<List<StateTr>> init,
+                                      BiConsumer<StateTr[], NSState[]> fCons) {
+        int v = space.v();
+        int k = space.k();
+        int k3 = k * (k - 1) * (k - 2);
+        System.out.println("Init " + init.size());
+        AtomicInteger ai = new AtomicInteger();
+        init.parallelStream().forEach(states -> {
+            int dc = space.diffLength();
+            FixBS diffSet = new FixBS(dc);
+            OrbitFilter of = space.emptyOf();
+            for (StateTr st : states) {
+                diffSet.or(st.diffSet());
+                st.updateFilter(of, space);
+            }
+            int nc = (dc - diffSet.cardinality()) / k3;
+            if (nc == 0) {
+                fCons.accept(states.toArray(StateTr[]::new), new NSState[0]);
+                return;
+            }
+            int nextOrbit = of.currOrbit(v * v);
+            int yz = of.filters()[nextOrbit].nextClearBit(0);
+            int x = space.oBeg(nextOrbit);
+            int y = yz / v;
+            int z = yz % v;
+            NSState in = new NSState(new int[]{x, y}, diffSet).acceptElem(space, z);
+            if (in != null) {
+                searchDesigns(space, new NSState[]{in}, of, nst -> {
+                    if (nst.length < nc) {
+                        return false;
+                    }
+                    fCons.accept(states.toArray(StateTr[]::new), nst);
+                    return true;
+                });
+            }
+            int val = ai.incrementAndGet();
+            if (val % 1000 == 0) {
+                System.out.println(val);
+            }
+        });
     }
 
     public record NSState(int[] block, FixBS diffSet) {

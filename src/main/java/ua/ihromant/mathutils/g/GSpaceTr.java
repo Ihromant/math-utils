@@ -1,6 +1,5 @@
 package ua.ihromant.mathutils.g;
 
-import ua.ihromant.mathutils.Combinatorics;
 import ua.ihromant.mathutils.QuickFind;
 import ua.ihromant.mathutils.group.Group;
 import ua.ihromant.mathutils.group.SubGroup;
@@ -16,7 +15,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -27,10 +25,9 @@ public class GSpaceTr {
     private final int[] oBeg;
     private final int[] orbIdx;
     private final int v;
-    private final FixBS emptyFilter;
     private final int k;
     private final int[][] cayley;
-    private final FixBS[] differences;
+    private final OrbitFilter[] projections;
     private final int[] diffMap;
     private final FixBS[][] preImages;
     private final StateTr[][][] statesCache;
@@ -116,7 +113,7 @@ public class GSpaceTr {
                 preImages[gx1][x1].set(g);
             }
         }
-        this.emptyFilter = new FixBS(v * v * v);
+        FixBS emptyFilter = new FixBS(v * v * v);
         for (int i = 0; i < v; i++) {
             for (int j = 0; j < v; j++) {
                 emptyFilter.set(to(i, i, j));
@@ -124,13 +121,26 @@ public class GSpaceTr {
                 emptyFilter.set(to(j, i, i));
             }
         }
-        this.differences = qf.components().stream().filter(c -> !c.intersects(emptyFilter)).toArray(FixBS[]::new);
+        FixBS[] differences = qf.components().stream().filter(c -> !c.intersects(emptyFilter)).toArray(FixBS[]::new);
         this.diffMap = new int[v * v * v];
         int sz = differences.length;
+        this.projections = IntStream.range(0, sz)
+                .mapToObj(_ -> new OrbitFilter(IntStream.range(0, oBeg.length)
+                        .mapToObj(_ -> new FixBS(v * v))
+                        .toArray(FixBS[]::new)))
+                .toArray(OrbitFilter[]::new);
         for (int i = 0; i < sz; i++) {
             FixBS comp = differences[i];
             for (int val = comp.nextSetBit(0); val >= 0; val = comp.nextSetBit(val + 1)) {
                 diffMap[val] = i;
+            }
+            for (int oi = 0; oi < oBeg.length; oi++) {
+                int beg = oBeg[oi];
+                int from = beg * v * v;
+                int to = (beg + 1) * v * v;
+                for (int tr = comp.nextSetBit(from); tr >= 0 && tr < to; tr = comp.nextSetBit(tr + 1)) {
+                    projections[i].filters()[oi].set(tr - from);
+                }
             }
         }
         for (int i = 0; i < v; i++) {
@@ -141,6 +151,7 @@ public class GSpaceTr {
             }
         }
 
+        OrbitFilter empty = emptyOf();
         this.statesCache = new StateTr[oBeg.length][v][v];
         for (int oi = 0; oi < oBeg.length; oi++) {
             int fst = oBeg[oi];
@@ -148,7 +159,7 @@ public class GSpaceTr {
                 for (int trd = snd + 1; trd < v; trd++) {
                     statesCache[oi][snd][trd] = Objects.requireNonNull(
                             new StateTr(FixBS.of(v, fst), FixBS.of(gOrd, 0), new FixBS(sz), new int[sz][], 1)
-                                    .acceptElem(this, emptyFilter, snd)).acceptElem(this, emptyFilter, trd);
+                                    .acceptElem(this, empty, snd)).acceptElem(this, empty, trd);
                 }
             }
         }
@@ -224,43 +235,6 @@ public class GSpaceTr {
         }
     }
 
-    private int[][] genAuthsSh() {
-        List<int[]> auths = Collections.synchronizedList(new ArrayList<>());
-        int[][] grAuths = group.auth();
-        int[] base = new int[v];
-        Arrays.fill(base, -1);
-        int[][] perms = Combinatorics.permutations(IntStream.range(0, cosets.length).toArray()).toArray(int[][]::new);
-        IntStream.range(0, cosets[0].cosetCount()).parallel().forEach(sh -> {
-            for (int[] perm : perms) {
-                int[] bm = base.clone();
-                for (int orbit = 0; orbit < perm.length; orbit++) {
-                    int start = oBeg[orbit];
-                    int end = oBeg[perm[orbit]] + sh;
-                    bm[start] = end;
-                }
-                ex: for (int[] auth : grAuths) {
-                    int[] mapping = bm.clone();
-                    for (int g = 0; g < group.order(); g++) {
-                        for (int t : oBeg) {
-                            int from = apply(g, t);
-                            int to = apply(auth[g], bm[t]);
-                            int prev = mapping[from];
-                            if (prev < 0) {
-                                mapping[from] = to;
-                            } else {
-                                if (prev != to) {
-                                    continue ex;
-                                }
-                            }
-                        }
-                    }
-                    auths.add(mapping);
-                }
-            }
-        });
-        return auths.toArray(int[][]::new);
-    }
-
     public int v() {
         return v;
     }
@@ -281,12 +255,36 @@ public class GSpaceTr {
         return auths[i];
     }
 
-    public int diffLength() {
-        return differences.length;
+    public OrbitFilter emptyOf() {
+        int ol = oBeg.length;
+        FixBS[] arr = new FixBS[ol];
+        for (int oi = 0; oi < ol; oi++) {
+            int beg = oBeg[oi];
+            FixBS f = new FixBS(v * v);
+            for (int y = 0; y < v; y++) {
+                f.set(beg * v + y);
+                f.set(y * v + beg);
+                f.set(y * v + y);
+            }
+            arr[oi] = f;
+        }
+        return new OrbitFilter(arr);
     }
 
-    public FixBS difference(int idx) {
-        return differences[idx];
+    public int diffLength() {
+        return projections.length;
+    }
+
+    public OrbitFilter projection(int i) {
+        return projections[i];
+    }
+
+    public int oBeg(int oIdx) {
+        return oBeg[oIdx];
+    }
+
+    public int orbIdx(int x) {
+        return orbIdx[x];
     }
 
     public int diffIdx(int x, int y, int z) {
@@ -320,10 +318,6 @@ public class GSpaceTr {
 
     private int gToX(int g, int orbIdx) {
         return cosets[orbIdx].gToX(g) + oBeg[orbIdx];
-    }
-
-    public FixBS emptyFilter() {
-        return emptyFilter.copy();
     }
 
     public int apply(int g, int x) {
@@ -374,11 +368,11 @@ public class GSpaceTr {
     }
 
     public FixBS evenDiffs() {
-        FixBS result = new FixBS(differences.length);
+        FixBS result = new FixBS(projections.length);
         for (int fst : oBeg) {
             for (int snd = fst + 1; snd < v; snd++) {
                 for (int trd = snd + 1; trd < v; trd++) {
-                    FixBS fbs = new FixBS(differences.length);
+                    FixBS fbs = new FixBS(projections.length);
                     fbs.set(diffIdx(fst, snd, trd));
                     fbs.set(diffIdx(fst, trd, snd));
                     fbs.set(diffIdx(snd, fst, trd));
